@@ -1,0 +1,47 @@
+// Shapes used by both the server (hit tests) and the client (drawing).
+// World space: x is east, z is south, origin is the centre of the arena, 1 unit = 1 yalm.
+//
+//   { k: 'circle', x, z, r }
+//   { k: 'donut',  x, z, ri, ro }
+//   { k: 'rect',   x, z, w, h, rot? }   centred; w along x, h along z before rotation
+
+export const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
+
+export function inShape(s, px, pz) {
+  const dx = px - s.x;
+  const dz = pz - s.z;
+  switch (s.k) {
+    case 'circle': return dx * dx + dz * dz <= s.r * s.r;
+    case 'donut': {
+      const d2 = dx * dx + dz * dz;
+      return d2 >= s.ri * s.ri && d2 <= s.ro * s.ro;
+    }
+    case 'rect': {
+      const c = Math.cos(s.rot || 0);
+      const n = Math.sin(s.rot || 0);
+      const lx = dx * c - dz * n;
+      const lz = dx * n + dz * c;
+      return Math.abs(lx) <= s.w / 2 && Math.abs(lz) <= s.h / 2;
+    }
+    default: throw new Error(`Unknown shape ${s.k}`);
+  }
+}
+
+/** A line AoE of the given width starting at a and passing through b. */
+export function lineShape(ax, az, bx, bz, length, w) {
+  const len = dist(ax, az, bx, bz);
+  const ux = len > 1e-6 ? (bx - ax) / len : 0;
+  const uz = len > 1e-6 ? (bz - az) / len : -1;
+  return {
+    k: 'rect', w, h: length,
+    x: ax + (ux * length) / 2, z: az + (uz * length) / 2,
+    rot: Math.atan2(ux, uz),
+  };
+}
+
+/** Rotate a point clockwise (seen from above) by quarter turns. */
+export function quarterTurn([x, z], turns) {
+  let p = [x, z];
+  for (let i = 0; i < ((turns % 4) + 4) % 4; i++) p = [-p[1], p[0]];
+  return p;
+}

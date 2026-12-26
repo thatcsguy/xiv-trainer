@@ -1,0 +1,398 @@
+// The fight engine. It knows nothing about any particular encounter: a fight is a list of timed
+// entries (see docs/authoring.md) and a strat is a list of timed positions. Both are plain data by
+// the time they reach this file.
+import { inShape, lineShape, dist } from '../shared/geometry.js';
+import { SLOTS, ABILITIES, RUN_SPEED } from '../shared/party.js';
+import { botTarget, botAbilities, stepsFor } from './bots.js';
+
+const VULN_MULT = 3;
+const REGEN_PER_SEC = 12;
+const REGEN_DELAY = 1;
+const KO_GRACE = 2;
+const LETHAL = 999;
+
+export function makeRng(seed) {
+  let a = seed >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const rng = {
+    next,
+    pick: (arr) => arr[Math.floor(next() * arr.length)],
+    flip: () => next() < 0.5,
+    shuffle: (arr) => {
+      const out = [...arr];
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(next() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
+    },
+  };
+  return rng;
+}
+
+export class Sim {
+  constructor({ fight, strat, seed = Date.now() }) {
+    this.fight = fight;
+    this.strat = strat;
+    this.seed = seed;
+    this.events = [];
+    this.fxId = 0;
+    this.players = SLOTS.map((slot) => ({
+      slot: slot.id, role: slot.role, group: slot.group, label: slot.label, kit: slot.kit,
+      human: false, name: null, x: 0, z: 0, y: 0, f: Math.PI, epoch: 0,
+    }));
+    this.reset();
+  }
+
+  player(slot) { return this.players.find((p) => p.slot === slot); }
+
+  emit(ev) { this.events.push(ev); }
+  drain() { const e = this.events; this.events = []; return e; }
+
+  reset() {
+    this.phase = 'idle';
+    this.time = 0;
+    this.fx = new Map();
+    this.koLog = [];
+    this.pending = [];
+    this.vars = null;
+    this.grid = this.fight.arena.grid;
+    this.boss = { x: 0, z: 0, f: 0, anim: 'idle', animAt: 0, wings: false, cast: null, faceAggro: true };
+    this.aggro = 'T1';
+    for (const p of this.players) {
+      Object.assign(p, { hp: 100, ko: false, statuses: [], lastHit: -99, graceUntil: -99, rescuedUntil: -99, cds: {}, used: new Set(), react: 0.3 });
+      const spot = this.strat.lineup[p.slot];
+      this.place(p, spot[0], spot[1]);
+      p.f = Math.atan2(-p.x, -p.z);
+    }
+    this.emit({ e: 'reset' });
+  }
+
+  start(checkpointId) {
+    this.reset();
+    const cp = this.fight.checkpoints.find((c) => c.id === checkpointId) || this.fight.checkpoints[0];
+    const rng = makeRng(this.seed);
+    this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0;
+    this.vars = this.fight.roll(rng);
+    this.steps = stepsFor(this.strat, this.vars);
+    this.timeline = this.fight.timeline(this.vars).sort((a, b) => a.t - b.t);
+    this.addHints();
+    this.cursor = this.timeline.findIndex((e) => e.t >= cp.t);
+    this.time = cp.t - 4;
+    this.countdownTo = cp.t;
+    if (cp.setup) for (const entry of cp.setup) this.run(entry);
+    for (const p of this.players) p.react = 0.2 + rng.next() * 0.35;
+    this.phase = 'running';
+    this.emit({ e: 'start', from: cp.t, checkpoint: cp.id });
+  }
+
+  /** Untelegraphed hits still produce a hint so the client can optionally draw them. */
+  addHints() {
+    const hints = [];
+    for (const e of this.timeline) {
+      if (e.do !== 'hit' || !e.shape || e.select) continue;
+      const warn = e.warn ?? 2.5;
+      hints.push({ t: e.t - warn, do: 'fx', fx: 'tele', dur: warn, shape: e.shape, hidden: !e.telegraph });
+    }
+    this.timeline = [...this.timeline, ...hints].sort((a, b) => a.t - b.t);
+  }
+
+  tick(dt) {
+    this.time += dt;
+    if (this.phase !== 'running') {
+      for (const p of this.players) p.statuses = p.statuses.filter((s) => s.end > this.time);
+      this.moveBots(dt);
+      return;
+    }
+    while (this.cursor < this.timeline.length && this.timeline[this.cursor].t <= this.time) {
+      this.run(this.timeline[this.cursor++]);
+      if (this.phase !== 'running') return;
+    }
+    this.moveBots(dt);
+    this.expireStatuses();
+    for (const [id, f] of this.fx) if (f.end <= this.time) this.fx.delete(id);
+    if (this.boss.cast && this.time > this.boss.cast.at + this.boss.cast.dur) this.boss.cast = null;
+    if (this.boss.faceAggro) {
+      const t = this.player(this.aggro);
+      if (dist(t.x, t.z, this.boss.x, this.boss.z) > 1) {
+        const want = Math.atan2(t.x - this.boss.x, t.z - this.boss.z);
+        let d = want - this.boss.f;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        this.boss.f += Math.max(-6 * dt, Math.min(6 * dt, d));
+      }
+    }
+    for (const p of this.players) {
+      if (this.time - p.lastHit > REGEN_DELAY && p.hp < 100) p.hp = Math.min(100, p.hp + REGEN_PER_SEC * dt);
+    }
+  }
+
+  // ---- timeline entries -------------------------------------------------------------------
+
+  run(e) {
+    switch (e.do) {
+      case 'cast':
+        this.boss.cast = { name: e.name, at: this.time, dur: e.dur };
+        break;
+      case 'boss':
+        for (const k of ['x', 'z', 'f', 'wings', 'faceAggro']) if (e[k] !== undefined) this.boss[k] = e[k];
+        if (e.anim) { this.boss.anim = e.anim; this.boss.animAt = this.time; }
+        if (e.blink) this.emit({ e: 'blink', x: this.boss.x, z: this.boss.z });
+        break;
+      case 'grid': this.grid = e.n; break;
+      case 'fx': this.addFx(e); break;
+      case 'status':
+        for (const p of this.select(e.select)) this.applyStatus(p, e.id, e.dur, { ...e.data });
+        break;
+      case 'hit': this.resolveHit(e); break;
+      case 'end': this.finish(); break;
+      default: throw new Error(`Unknown timeline entry ${e.do}`);
+    }
+  }
+
+  addFx({ do: _do, t: _t, ...spec }) {
+    const f = { ...spec, id: ++this.fxId, at: this.time, end: this.time + (spec.dur ?? 1) };
+    this.fx.set(f.id, f);
+    this.emit({ e: 'fx', ...f });
+  }
+
+  select(sel) {
+    if (Array.isArray(sel)) return sel.map((s) => this.player(s));
+    if (sel === 'all') return this.players;
+    if (sel === 'sup' || sel === 'dps') return this.players.filter((p) => p.group === sel);
+    if (sel === 'aggro') return [this.player(this.aggro)];
+    if (sel?.status) return this.players.filter((p) => p.statuses.some((s) => s.id === sel.status));
+    if (sel?.closest || sel?.farthest) {
+      const sorted = [...this.players].sort((a, b) =>
+        dist(a.x, a.z, this.boss.x, this.boss.z) - dist(b.x, b.z, this.boss.x, this.boss.z));
+      return sel.closest ? sorted.slice(0, sel.closest) : sorted.slice(-sel.farthest);
+    }
+    throw new Error(`Unknown selector ${JSON.stringify(sel)}`);
+  }
+
+  /**
+   * Resolve one attack. Positions are snapshotted here, at the instant the entry fires.
+   * With `select`, the shape is copied onto every selected player; without it, it sits where it was authored.
+   */
+  resolveHit(e) {
+    const spots = this.players.map((p) => ({ p, x: p.x, z: p.z }));
+    const targets = e.select ? this.select(e.select) : [null];
+    const instances = targets.map((t) => {
+      let shape = null;
+      if (e.line && t) shape = lineShape(this.boss.x, this.boss.z, t.x, t.z, 60, e.line);
+      else if (e.shape) shape = t ? { ...e.shape, x: t.x, z: t.z } : e.shape;
+      let victims;
+      if (e.only) victims = [t];
+      else if (!shape) victims = this.players;
+      else victims = spots.filter((s) => inShape(shape, s.x, s.z)).map((s) => s.p);
+      return { t, shape, victims };
+    });
+    for (const { t, shape, victims } of instances) {
+      if (e.boom !== false) this.emit({ e: 'boom', name: e.name, style: e.style, shape, on: t?.slot });
+      if (e.dive && t) this.emit({ e: 'dive', x: t.x, z: t.z });
+      if (e.beam && t) this.emit({ e: 'beam', slot: t.slot });
+      for (const v of victims) {
+        const isTarget = v === t;
+        let dmg = isTarget || e.others === undefined ? e.dmg : e.others;
+        if (e.split) dmg = e.dmg / victims.length;
+        this.damage(v, { ...e, dmg, clipped: !!t && !isTarget && !e.split });
+      }
+    }
+  }
+
+  damage(p, e) {
+    const invuln = p.statuses.some((s) => s.id === 'invuln') && !e.pierce;
+    const has = (id) => p.statuses.some((s) => s.id === id);
+    let dmg = e.dmg;
+    if (e.kind === 'phys' && has('physvuln')) dmg *= VULN_MULT;
+    if (e.kind === 'magic' && has('magvuln')) dmg *= VULN_MULT;
+    const vulned = dmg > e.dmg;
+    if (invuln) dmg = 0;
+    const cond = p.statuses.find((s) => s.id === 'condenser');
+    if (cond && e.charges) cond.count += 1;
+    if (!invuln) for (const s of e.inflict || []) this.applyStatus(p, s.id, s.dur, { ...s.data });
+    if (e.avoidable && !invuln) this.applyStatus(p, 'damagedown', 30);
+    if (dmg <= 0) return;
+    p.hp = Math.max(0, p.hp - dmg);
+    p.lastHit = this.time;
+    this.emit({ e: 'dmg', slot: p.slot, name: e.name, amount: Math.round(Math.min(dmg, LETHAL)) });
+    if (p.hp <= 0) {
+      let why = e.name;
+      if (vulned) why += ' while vulnerable';
+      else if (e.clipped) why = `someone else's ${e.name}`;
+      else if (e.split) why += ' without enough people sharing it';
+      this.ko(p, why);
+    }
+  }
+
+  /** A KO is recorded and shown, but the player stays in the fight so everyone can see the rest of it. */
+  ko(p, why) {
+    if (this.time < p.graceUntil) { p.hp = Math.max(p.hp, 1); return; }
+    p.graceUntil = this.time + KO_GRACE;
+    p.ko = true;
+    p.hp = 100;
+    const entry = { slot: p.slot, why, time: this.time };
+    this.koLog.push(entry);
+    this.emit({ e: 'ko', ...entry });
+  }
+
+  applyStatus(p, id, dur, data = {}) {
+    p.statuses = p.statuses.filter((s) => s.id !== id);
+    p.statuses.push({ id, end: this.time + dur, dur, ...data });
+  }
+
+  expireStatuses() {
+    const popped = [];
+    for (const p of this.players) {
+      const gone = p.statuses.filter((s) => s.end <= this.time);
+      if (!gone.length) continue;
+      p.statuses = p.statuses.filter((s) => s.end > this.time);
+      for (const s of gone) popped.push([p, s]);
+    }
+    // Everything that expires on the same tick resolves together, from one snapshot.
+    for (const [p, s] of popped) {
+      const entry = this.fight.onExpire?.[s.id]?.(s);
+      if (entry) this.resolveHit({ ...entry, select: entry.room ? undefined : [p.slot] });
+    }
+  }
+
+  finish() {
+    this.phase = 'done';
+    this.boss.cast = null;
+    this.emit({ e: 'done', kos: this.koLog });
+  }
+
+  // ---- movement ---------------------------------------------------------------------------
+
+  /** Server-side reposition. Bumping the epoch tells the owning client to accept it. */
+  place(p, x, z) {
+    const lim = this.fight.arena.half - 0.3;
+    p.x = Math.max(-lim, Math.min(lim, x));
+    p.z = Math.max(-lim, Math.min(lim, z));
+    p.epoch++;
+  }
+
+  speedOf(p) { return RUN_SPEED * (p.statuses.some((s) => s.id === 'sprint') ? 1.3 : 1); }
+
+  /** Position report from a human's client. Movement is client-led, like the real game. */
+  humanMove(slot, { x, z, y = 0, f, epoch }) {
+    const p = this.player(slot);
+    if (epoch !== p.epoch || ![x, z, y, f].every(Number.isFinite)) return;
+    if (dist(x, z, p.x, p.z) > 4) { p.epoch++; return; } // far beyond any legal step; snap them back
+    p.f = f;
+    p.y = Math.max(0, Math.min(3, y));
+    const half = this.fight.arena.half;
+    if (Math.abs(x) > half || Math.abs(z) > half) {
+      if (this.phase === 'running') this.ko(p, 'falling off the platform');
+      this.place(p, x, z);
+      return;
+    }
+    p.x = x;
+    p.z = z;
+  }
+
+  moveBots(dt) {
+    for (const p of this.players) {
+      if (p.human) continue;
+      const live = this.phase === 'running' && this.time >= this.countdownTo;
+      const goal = live ? botTarget(this, p) : { pos: this.strat.lineup[p.slot] };
+      if (live) botAbilities(this, p, goal);
+      const d = dist(goal.pos[0], goal.pos[1], p.x, p.z);
+      if (d < 0.05) {
+        p.f = Math.atan2(this.boss.x - p.x, this.boss.z - p.z);
+        p.moving = false;
+        continue;
+      }
+      const step = Math.min(d, this.speedOf(p) * dt);
+      p.f = Math.atan2(goal.pos[0] - p.x, goal.pos[1] - p.z);
+      p.x += ((goal.pos[0] - p.x) / d) * step;
+      p.z += ((goal.pos[1] - p.z) / d) * step;
+      p.moving = true;
+    }
+  }
+
+  // ---- abilities --------------------------------------------------------------------------
+
+  /** Returns true if the ability went off. */
+  useAbility(slot, id, { f, tx, tz, target } = {}) {
+    const p = this.player(slot);
+    const ab = ABILITIES[id];
+    if (!ab || !p.kit.includes(id)) return false;
+    const max = ab.charges || 1;
+    const cd = p.cds[id] || (p.cds[id] = { charges: max, next: 0 });
+    this.refreshCharges(cd, ab);
+    if (cd.charges < 1) return false;
+
+    const face = Number.isFinite(f) ? f : p.f;
+    const other = this.players.find((q) => q.slot === target && q !== p);
+    switch (ab.type) {
+      case 'status': this.applyStatus(p, ab.status, ab.dur); break;
+      case 'provoke': this.aggro = p.slot; break;
+      case 'dash': this.place(p, p.x + Math.sin(face) * ab.range, p.z + Math.cos(face) * ab.range); break;
+      case 'toBoss': {
+        const d = dist(p.x, p.z, this.boss.x, this.boss.z);
+        if (d > ab.range + 3 || d < 3) return false;
+        const k = 3 / d;
+        this.place(p, this.boss.x + (p.x - this.boss.x) * k, this.boss.z + (p.z - this.boss.z) * k);
+        break;
+      }
+      case 'toTarget':
+        if (!other || dist(p.x, p.z, other.x, other.z) > ab.range) return false;
+        this.place(p, other.x, other.z);
+        break;
+      case 'rescue': {
+        if (!other || dist(p.x, p.z, other.x, other.z) > ab.range) return false;
+        if (other.statuses.some((s) => s.id === 'kbimmune')) return false;
+        this.place(other, p.x, p.z);
+        other.rescuedUntil = this.time + 1.5;
+        break;
+      }
+      case 'ground': {
+        if (![tx, tz].every(Number.isFinite)) return false;
+        const d = dist(p.x, p.z, tx, tz);
+        const k = d > ab.range ? ab.range / d : 1;
+        this.place(p, p.x + (tx - p.x) * k, p.z + (tz - p.z) * k);
+        break;
+      }
+      default: throw new Error(`Unknown ability type ${ab.type}`);
+    }
+    if (cd.charges === max) cd.next = this.clock() + ab.cd;
+    cd.charges--;
+    this.emit({ e: 'ability', slot, id, target: other?.slot });
+    return true;
+  }
+
+  // Cooldowns tick between pulls too; reset() clears them.
+  clock() { return this.time; }
+
+  refreshCharges(cd, ab) {
+    const max = ab.charges || 1;
+    while (cd.charges < max && this.clock() >= cd.next) {
+      cd.charges++;
+      cd.next += ab.cd;
+    }
+  }
+
+  snapshot() {
+    return {
+      time: +this.time.toFixed(3), phase: this.phase, countdownTo: this.countdownTo, grid: this.grid, aggro: this.aggro,
+      boss: this.boss,
+      players: this.players.map((p) => ({
+        slot: p.slot, name: p.name, human: p.human, x: +p.x.toFixed(3), z: +p.z.toFixed(3), y: +(p.y || 0).toFixed(2),
+        f: +p.f.toFixed(3), epoch: p.epoch, hp: Math.round(p.hp), ko: p.ko,
+        // The condenser's hit count is deliberately not sent: counting it is the mechanic.
+        statuses: p.statuses.map((s) => ({ id: s.id, left: +(s.end - this.time).toFixed(1) })),
+        cds: Object.fromEntries(Object.entries(p.cds).map(([id, cd]) => {
+          this.refreshCharges(cd, ABILITIES[id]);
+          return [id, { charges: cd.charges, left: Math.max(0, +(cd.next - this.clock()).toFixed(1)) }];
+        })),
+        spot: p.human && this.phase === 'running' ? botTarget(this, p).pos : null,
+      })),
+    };
+  }
+}

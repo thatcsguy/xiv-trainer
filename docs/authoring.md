@@ -1,0 +1,45 @@
+# Writing fights and strats
+
+World space: x is east, z is south, the origin is the middle of the arena, one unit is one yalm. Times are seconds since the pull.
+
+## A fight
+
+A fight exports:
+
+- `roll(rng)`: decide everything random, once per pull. Returns `vars`.
+- `timeline(vars)`: a list of `{ t, do, ... }` entries.
+- `onExpire`: what each status does when it runs out.
+- `frames`: named coordinate systems for strats, `(vars, spot) => [x, z]`.
+- `tags(vars, player)`: facts about a player that a strat may key spots on.
+- `checkpoints`: places a pull can start from.
+
+| `do` | Fields |
+| --- | --- |
+| `cast` | `name`, `dur`: boss castbar |
+| `boss` | `x`, `z`, `f` (facing), `anim`, `wings`, `faceAggro`, `blink` |
+| `fx` | `fx` plus its own fields, `dur`: a tell drawn by `client/fx.js` |
+| `grid` | `n`: tiles per side |
+| `status` | `select`, `id`, `dur`, `data` |
+| `hit` | see below |
+| `end` | finish the section |
+
+A `hit` snapshots positions at the instant it fires.
+
+- `shape` with no `select` is a fixed AoE. With `select`, a copy lands on each selected player. With neither, it is a raidwide.
+- `select`: `'all'`, `'sup'`, `'dps'`, `'aggro'`, a list of slots, `{ closest: n }`, `{ farthest: n }`, `{ status: id }`.
+- `dmg` out of 100 HP, `others` for damage to people who are not the target, `split: true` to share it.
+- `kind`: `'phys'` or `'magic'`, tripled by the matching vulnerability. `pierce` ignores invulnerability.
+- `inflict`: statuses applied. `avoidable` adds Damage Down. `charges` adds to an Electrical Condenser.
+- `telegraph: true` draws it on the floor beforehand. Without that it only shows with hidden hitboxes on.
+
+## A strat
+
+`lineup` is where everyone stands by default. `steps` is a sorted list:
+
+```js
+{ id: 'hunt', at: 38.4, by: 43.2, when: { huntRole: 'dps', huntBait: 'closest' }, frame: 'arena', spots: { T1: [-4.8, -4.8], ... } }
+```
+
+Bots use the latest step whose `at` has passed and whose `when` matches the pull. Set `at` after the tell appears, so bots do not know things early. `spots` is keyed by slot, or by the tags in `key` joined with `-`, such as `sup-short-3`. `uses` lists abilities to press at a time.
+
+A strat contains no code that runs during the fight, so one can be generated and swapped in.

@@ -1,0 +1,16 @@
+{
+  "name": "xiv-trainer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Multiplayer FFXIV encounter trainer with strat-following bots",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "three": "0.188.0",
+    "ws": "8.23.4"
+  }
+}

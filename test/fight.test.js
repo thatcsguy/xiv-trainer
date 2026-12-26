@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Sim } from '../server/sim.js';
+import fight, { T, CAGE } from '../fights/m4s/fight.js';
+import strat from '../fights/m4s/strat-pf.js';
+
+import { DT, pull } from './helpers.js';
+
+test('every variation gets rolled', () => {
+  const seen = {};
+  for (let seed = 1; seed <= 100; seed++) {
+    const { vars } = pull(seed * 31, { checkpoint: 'edge2' });
+    for (const k of ['burst', 'huntRole', 'huntBait', 'dance', 'danceBait', 'safeQuad', 'stars1', 'cage1', 'cage2', 'cleave2', 'stars2']) {
+      (seen[k] ||= new Set()).add(vars[k]);
+    }
+  }
+  for (const [k, set] of Object.entries(seen)) assert.equal(set.size, ['safeQuad', 'cage1', 'cage2'].includes(k) ? 4 : 2, k);
+});
+
+test('zaps add up: 16 hits, 4 different players a volley', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    const { vars } = pull(seed, { checkpoint: 'edge2' });
+    const got = {};
+    for (const v of vars.zapOrder) {
+      assert.equal(new Set(v).size, 4);
+      v.forEach((s) => { got[s] = (got[s] || 0) + 1; });
+    }
+    for (const [s, c] of Object.entries(vars.cond)) assert.equal(got[s], c.n);
+  }
+});
+
+test('a player who stands still dies, stays in, and the fight carries on', () => {
+  const sim = new Sim({ fight, strat, seed: 5 });
+  sim.player('R1').human = true;
+  sim.start();
+  while (sim.phase === 'running') sim.tick(DT);
+  assert.equal(sim.phase, 'done');
+  assert.ok(sim.koLog.some((k) => k.slot === 'R1'));
+  assert.ok(sim.player('R1').ko);
+  assert.ok(sim.time >= T.end);
+  const x = sim.player('R1').x;
+  sim.humanMove('R1', { x: x + 0.2, z: sim.player('R1').z, f: 0, epoch: sim.player('R1').epoch });
+  assert.ok(Math.abs(sim.player('R1').x - x - 0.2) < 1e-9, 'a KO’d player can still move');
+});
+
+test('main tank without invuln dies to the second Wicked Jolt', () => {
+  const sim = pull(9, { checkpoint: 'edge1', strat: { ...strat, uses: [] } });
+  assert.ok(sim.koLog.some((k) => k.slot === 'T1' && k.why === 'Wicked Jolt while vulnerable'), JSON.stringify(sim.koLog));
+});
+
+test('provoke between the two Jolts works as a tank swap', () => {
+  const s = {
+    ...strat,
+    uses: [{ slot: 'T2', ability: 'provoke', at: 124 }],
+    steps: [...strat.steps, { id: 'swap', at: 118, by: 124, spots: { ...strat.lineup, T1: [0, -7], T2: [7, 0], M1: [-4, 4], M2: [-2, 4], R2: [-6, 1] } },
+      { id: 'back', at: 130, spots: strat.lineup }].sort((a, b) => a.at - b.at),
+  };
+  assert.deepEqual(pull(9, { checkpoint: 'edge1', strat: s }).koLog.filter((k) => k.time < 130), []);
+});
+
+test('walking off the platform is a KO', () => {
+  const sim = new Sim({ fight, strat, seed: 3 });
+  const p = sim.player('R1');
+  p.human = true;
+  sim.start();
+  sim.tick(DT);
+  p.x = 19.9;
+  sim.humanMove('R1', { x: 20.3, z: 0 + p.z, f: 0, epoch: p.epoch });
+  assert.equal(sim.koLog[0].why, 'falling off the platform');
+  assert.ok(p.x < 20);
+});
+
+test('server rejects impossible steps and stale positions', () => {
+  const sim = new Sim({ fight, strat, seed: 3 });
+  const p = sim.player('R1');
+  p.human = true;
+  const [x, epoch] = [p.x, p.epoch];
+  sim.humanMove('R1', { x: x + 15, z: p.z, f: 0, epoch });
+  assert.equal(p.x, x);
+  sim.humanMove('R1', { x: x + 0.1, z: p.z, f: 0, epoch });
+  assert.equal(p.x, x, 'old epoch is ignored after a rejection');
+});
+
+test('movement abilities', () => {
+  const sim = new Sim({ fight, strat, seed: 3 });
+  const r1 = sim.player('R1');
+  sim.place(r1, 0, 0);
+  for (let i = 0; i < 3; i++) assert.ok(sim.useAbility('R1', 'enavant', { f: 0 }) === true);
+  assert.equal(sim.useAbility('R1', 'enavant', { f: 0 }), false, 'out of charges');
+  assert.ok(r1.z > 19 && r1.z < 20, 'dashes stop at the edge');
+  sim.place(sim.player('H1'), 0, 0);
+  assert.ok(sim.useAbility('H1', 'rescue', { target: 'R1' }));
+  assert.equal(r1.z, 0);
+  assert.equal(sim.useAbility('R1', 'shukuchi', { tx: 1, tz: 1 }), false, 'not in this kit');
+  sim.useAbility('M1', 'shukuchi', { tx: 19, tz: 19 });
+  assert.ok(Math.hypot(sim.player('M1').x - strat.lineup.M1[0], sim.player('M1').z - strat.lineup.M1[1]) <= 20.01);
+});
+
+test('the cage has one safe edge middle, so its rotation is always readable', () => {
+  const mids = [CAGE[0][2], CAGE[2][0], CAGE[2][4], CAGE[4][2]];
+  assert.equal(mids.filter((c) => c === '.').length, 1);
+});

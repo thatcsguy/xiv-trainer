@@ -1,0 +1,176 @@
+// Renderer, lights, the platform and the city behind it.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+function canvasTexture(size, draw) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Electrope floor: n by n tiles, with a faint line through each tile's middle for half-tile reads. */
+function floorTexture(n, glow) {
+  return canvasTexture(2048, (g, s) => {
+    g.fillStyle = glow ? '#000' : '#1d1a2c';
+    g.fillRect(0, 0, s, s);
+    const t = s / n;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        const [x, y] = [i * t, j * t];
+        if (!glow) {
+          g.fillStyle = (i + j) % 2 ? '#2a2540' : '#241f37';
+          g.fillRect(x + 6, y + 6, t - 12, t - 12);
+          g.strokeStyle = '#3a3357';
+          g.lineWidth = 3;
+          g.strokeRect(x + 26, y + 26, t - 52, t - 52);
+        } else {
+          g.fillStyle = '#6d4fd0';
+          for (const [cx, cy] of [[26, 26], [t - 26, 26], [26, t - 26], [t - 26, t - 26]]) {
+            g.beginPath(); g.arc(x + cx, y + cy, 7, 0, 7); g.fill();
+          }
+          g.fillStyle = '#1c1536';
+          g.fillRect(x + t / 2 - 1.5, y + 30, 3, t - 60);
+          g.fillRect(x + 30, y + t / 2 - 1.5, t - 60, 3);
+        }
+      }
+    }
+    if (glow) {
+      g.strokeStyle = '#7a5cff';
+      g.lineWidth = 7;
+      for (let i = 0; i <= n; i++) {
+        g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, s); g.moveTo(0, i * t); g.lineTo(s, i * t); g.stroke();
+      }
+    }
+  });
+}
+
+export class Stage {
+  constructor(canvas) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0a0818);
+    this.scene.fog = new THREE.Fog(0x0d0a20, 70, 210);
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
+
+    this.scene.add(new THREE.HemisphereLight(0xc3b4ff, 0x3a2b52, 1.7));
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    key.position.set(14, 30, 18);
+    const rim = new THREE.DirectionalLight(0xa45cff, 2.0);
+    rim.position.set(-16, 14, -26);
+    this.scene.add(key, rim);
+
+    this.buildFloor();
+    this.buildCity();
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.82);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.useBloom = true;
+    addEventListener('resize', () => this.resize());
+    this.resize();
+  }
+
+  buildFloor() {
+    this.floors = {};
+    for (const n of [4, 5]) this.floors[n] = { map: floorTexture(n, false), emissiveMap: floorTexture(n, true) };
+    this.floorMat = new THREE.MeshStandardMaterial({ ...this.floors[4], emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.55, metalness: 0.35 });
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), this.floorMat);
+    top.rotation.x = -Math.PI / 2;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(41, 2.5, 41), new THREE.MeshStandardMaterial({ color: 0x17132a, metalness: 0.6, roughness: 0.4 }));
+    slab.position.y = -1.27;
+    const lip = new THREE.MeshBasicMaterial({ color: 0xb06cff });
+    for (const [x, z, w, d] of [[0, -20.2, 40.8, 0.16], [0, 20.2, 40.8, 0.16], [-20.2, 0, 0.16, 40.8], [20.2, 0, 0.16, 40.8]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), lip);
+      m.position.set(x, 0.02, z);
+      this.scene.add(m);
+    }
+    this.scene.add(top, slab);
+    this.buildWaymarks();
+  }
+
+  /** Cardinal letters and intercardinal numbers, in the colours the game uses. */
+  buildWaymarks() {
+    const marks = [
+      ['A', 0, -10, '#ff5b5b'], ['B', 10, 0, '#ffd84d'], ['C', 0, 10, '#58b7ff'], ['D', -10, 0, '#c273ff'],
+      ['1', 10, -10, '#ff5b5b'], ['2', 10, 10, '#ffd84d'], ['3', -10, 10, '#58b7ff'], ['4', -10, -10, '#c273ff'],
+    ];
+    for (const [text, x, z, color] of marks) {
+      const tex = canvasTexture(128, (g) => {
+        g.strokeStyle = color; g.lineWidth = 5; g.globalAlpha = 0.8;
+        if (Number(text)) g.strokeRect(12, 12, 104, 104);
+        else { g.beginPath(); g.arc(64, 64, 54, 0, 7); g.stroke(); }
+        g.globalAlpha = 1; g.fillStyle = color; g.font = '700 68px "Segoe UI", sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 69);
+      });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.55, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.015, z);
+      this.scene.add(m);
+    }
+  }
+
+  buildCity() {
+    // Deterministic scatter so every client sees the same skyline.
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const windows = canvasTexture(256, (g, s) => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, s, s);
+      const tint = ['#7a5cff', '#ff5cc8', '#54d2ff', '#ffbe5c'];
+      for (let y = 6; y < s; y += 14) for (let x = 5; x < s; x += 12) {
+        if (rnd() < 0.34) { g.fillStyle = tint[Math.floor(rnd() * 4)]; g.globalAlpha = 0.25 + rnd() * 0.6; g.fillRect(x, y, 6, 5); }
+      }
+    });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x120e24, roughness: 0.6, emissive: 0xffffff, emissiveMap: windows, emissiveIntensity: 0.8 });
+    const N = 150;
+    const towers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, N);
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < N; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = 62 + rnd() * 110;
+      const h = 30 + rnd() * 75;
+      const w = 7 + rnd() * 12;
+      m.compose(new THREE.Vector3(Math.sin(a) * r, h / 2 - 46, Math.cos(a) * r), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a), new THREE.Vector3(w, h, w));
+      towers.setMatrixAt(i, m);
+    }
+    this.scene.add(towers);
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(38 + i * 9, 0.22, 6, 96), new THREE.MeshBasicMaterial({ color: [0x7a4dff, 0xff4fc3, 0x3fc4ff][i], transparent: true, opacity: 0.55 }));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = -7 - i * 5;
+      this.scene.add(ring);
+    }
+  }
+
+  setGrid(n) {
+    if (this.grid === n || !this.floors[n]) return;
+    this.grid = n;
+    Object.assign(this.floorMat, this.floors[n]);
+    this.floorMat.needsUpdate = true;
+  }
+
+  resize() {
+    const { innerWidth: w, innerHeight: h } = window;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  render() {
+    if (this.useBloom) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+}
