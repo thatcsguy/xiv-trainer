@@ -21,16 +21,15 @@ const lane = (x, w) => ({ k: 'rect', x, z: 0, w, h: 2 * HALF });
 const row = (z, h) => ({ k: 'rect', x: 0, z, w: 2 * HALF, h });
 const square = (x, z, size) => ({ k: 'rect', x, z, w: size, h: size });
 
-const LANES = [-16, -8, 0, 8, 16];            // est: 5 wing beams, 8y apart
+const LANES = [-16, -8, 0, 8, 16]; // wing beams
 const CORNERS = { NW: [-15, -15], NE: [15, -15], SW: [-15, 15], SE: [15, 15] };
 
-// Lightning Cage, drawn with the safe tile to the north. X = hit.
-// est: guides agree on the safe tiles the strat uses, the rest of the pattern is a placeholder.
+// Lightning Cage, drawn with the safe tile to the north. X = hit. Taken from Materia Raiding's diagram.
 export const CAGE = [
   'XX.XX',
   '..X..',
+  '..X..',
   'X.X.X',
-  '.X.X.',
   '.XXX.',
 ];
 const cageTiles = (turns) => {
@@ -44,18 +43,12 @@ const cageTiles = (turns) => {
 /** Row n (0 = north) is 10y tall; `half` 0 means its upper half gets hit. */
 const hitZ = (n, half) => -15 + n * 10 + (half ? 2.5 : -2.5);
 
-/** Centre of each row's safe band, nudged apart where two safe bands touch. */
-function safeBands(halves) {
-  return halves.map((h, n) => {
-    const z = hitZ(n, 1 - h);
-    if (h === 0 && halves[n + 1] === 1) return z - 1.6;
-    if (h === 1 && halves[n - 1] === 0) return z + 1.6;
-    return z;
-  });
-}
+/** Centre of each row's safe band. */
+const safeBands = (halves) => halves.map((h, n) => hitZ(n, 1 - h));
 
 function roll(rng) {
-  const halves = () => [0, 1, 2, 3].map(() => (rng.flip() ? 1 : 0));
+  // Every battery in a volley hits the same half of its row.
+  const halves = () => Array(4).fill(rng.flip() ? 1 : 0);
 
   // Electrope Edge 1: three volleys, each hitting one west and one east mine.
   const west = rng.flip() ? ['NW', 'SW'] : ['SW', 'NW'];

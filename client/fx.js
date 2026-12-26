@@ -83,20 +83,20 @@ function glyph(draw, w = 256, h = 128) {
   return new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false }));
 }
 
-/** Touching pink diamonds: closest players. Separated blue diamonds: farthest players. */
+/** Three overlapping pink diamonds: closest players. Three spread, linked blue diamonds: farthest players. */
 function diamonds(kind) {
   return glyph((g, w, h) => {
     const near = kind === 'closest';
-    const r = 44;
-    for (const s of [-1, 1]) {
-      const x = w / 2 + s * (near ? r * 0.98 : r * 1.75);
+    const color = near ? NEAR : FAR;
+    g.shadowColor = color; g.shadowBlur = 12; g.strokeStyle = color;
+    if (!near) { g.lineWidth = 6; g.beginPath(); g.moveTo(24, h / 2); g.lineTo(w - 24, h / 2); g.stroke(); }
+    for (const [dx, r] of [[-1, 26], [1, 26], [0, 46]]) {
+      const x = w / 2 + dx * (near ? 36 : 96);
       g.beginPath();
       g.moveTo(x, h / 2 - r); g.lineTo(x + r, h / 2); g.lineTo(x, h / 2 + r); g.lineTo(x - r, h / 2);
       g.closePath();
-      g.fillStyle = near ? NEAR : FAR;
-      g.shadowColor = g.fillStyle; g.shadowBlur = 14;
-      g.fill();
-      g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke();
+      g.fillStyle = color; g.fill();
+      g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke(); g.strokeStyle = color;
     }
   });
 }

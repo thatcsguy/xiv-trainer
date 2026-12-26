@@ -96,7 +96,11 @@ test('movement abilities', () => {
   assert.ok(Math.hypot(sim.player('M1').x - strat.lineup.M1[0], sim.player('M1').z - strat.lineup.M1[1]) <= 20.01);
 });
 
-test('the cage has one safe edge middle, so its rotation is always readable', () => {
-  const mids = [CAGE[0][2], CAGE[2][0], CAGE[2][4], CAGE[4][2]];
-  assert.equal(mids.filter((c) => c === '.').length, 1);
+test('the cage reads differently in every rotation and leaves the strat tiles safe', () => {
+  const turn = (g) => g.map((_, r) => g.map((_, c) => g[4 - c][r]).join(''));
+  const seen = new Set();
+  let g = CAGE;
+  for (let i = 0; i < 4; i++) { seen.add(g.join('|')); g = turn(g); }
+  assert.equal(seen.size, 4);
+  for (const [r, c] of [[0, 2], [1, 0], [1, 4], [4, 0], [4, 4]]) assert.equal(CAGE[r][c], '.');
 });
