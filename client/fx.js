@@ -115,6 +115,8 @@ function diamonds(kind) {
   });
 }
 
+// Styles that land on top of each other. Dimmed, or the overlap hides the people inside.
+const DIM = { thrust: 0.3, storm: 0.55, mercy: 0.4, leap: 0.5, collapse: 0.6 };
 const TALL = { cleave: 9, leap: 8, quake: 2.2, thrust: 5 };
 
 /** Stone thrown up along the ring a shockwave has reached. */
@@ -193,6 +195,7 @@ export class Fx {
     if (e.style === 'quake') g.add(rubble(shape));
     if (e.style === 'storm') g.add(bolt(new THREE.Vector3(shape.x, 22, shape.z), new THREE.Vector3(shape.x, 0, shape.z), color, 0.16));
     g.add(curtain(shape, color, TALL[e.style] ?? 3.6));
+    g.traverse((o) => { if (o.material) o.material.opacity *= DIM[e.style] ?? 1; });
     this.fadeOut(g, now, e.style === 'gleam' || e.shape.tiles ? 2 : 0.7); // these linger so they can be counted
   }
 
