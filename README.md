@@ -2,7 +2,10 @@
 
 A browser trainer for FFXIV encounters. A server runs the fight for up to 8 players, and bots that follow a written strat fill every empty slot.
 
-The first encounter is **M4S, Wicked Thunder**, from the pull up to (not including) Ion Cluster.
+Encounters so far:
+
+- **M4S, Wicked Thunder**: from the pull up to (not including) Ion Cluster.
+- **DSR, Strength of the Ward**: from the first castbar through the tower soaks.
 
 ## Run it
 
@@ -13,7 +16,7 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000 and press **Pull**. You start as Ranged 1; change slot in Settings.
+Open http://localhost:3000 and press **Pull**. You start as Ranged 1; change slot in Settings. Pick the encounter with **Fight** next to the Pull button; it changes for everyone connected. `FIGHT=dsr-strength npm start` starts on that one.
 
 To let others on your network join, start it with `HOST=0.0.0.0` (PowerShell: `$env:HOST="0.0.0.0"; npm start`) and have them open `http://<your-ip>:3000`. Anyone who can reach that address can join, pull and reset.
 
@@ -45,11 +48,14 @@ A KO is announced with its cause, and the player stays in as a ghost: they can k
 | --- | --- |
 | `fights/m4s/fight.js` | The encounter: random rolls, timeline, sizes, damage |
 | `fights/m4s/strat-pf.js` | The strat the bots follow, as data |
+| `fights/dsr-strength/` | The same two files for Strength of the Ward |
+| `fights/index.js` | The list of encounters |
 | `server/` | Fight engine, bots, web server |
 | `shared/` | Shapes, party slots, movement abilities |
 | `client/` | three.js client |
 | `tools/blender/build_boss.py` | Generates `client/assets/boss.glb` (`pip install bpy`) |
+| `tools/blender/build_knights.py` | Generates `client/assets/knights.glb`: Thordan and his knights |
 | `docs/authoring.md` | How to write a fight or a strat |
-| `docs/m4s-accuracy.md` | What is sourced and what is estimated |
+| `docs/m4s-accuracy.md`, `docs/dsr-strength-accuracy.md` | What is sourced and what is estimated |
 
-`npm test` runs the bots through 400 random pulls plus the engine tests.
+`npm test` runs the bots through hundreds of random pulls of each encounter plus the engine tests.

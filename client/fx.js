@@ -6,6 +6,8 @@ import { BOSS_HEIGHT } from './actors.js';
 const COLORS = {
   electray: 0x6fd8ff, flight: 0xc46bff, dive: 0xff6fd0, vortex: 0x9a7bff, gleam: 0xbfe3ff, spark: 0xffe27a,
   cleave: 0xc46bff, star: 0xffa0f0, jolt: 0xff6a5c, cage: 0x8fd0ff, bolt: 0xffc861, raidwide: 0xb06cff,
+  thrust: 0xff8a5c, storm: 0x9fd4ff, quake: 0xd9a25a, mercy: 0xffe9a8, collapse: 0xd01f3a, leap: 0x5aa8ff, rage: 0xffc861,
+  bash: 0xfff0b8, dance: 0xfff0b8, tower: 0x8fe0ff, eternal: 0xff5a4d,
 };
 const ARENA_HALF = 20;
 const NEAR = '#ff6fc4';
@@ -25,7 +27,8 @@ const fadeUp = (() => {
 
 function flat(shape) {
   if (shape.k === 'circle') return new THREE.CircleGeometry(shape.r, 64);
-  if (shape.k === 'donut') return new THREE.RingGeometry(shape.ri, Math.min(shape.ro, 29), 72);
+  if (shape.k === 'donut') return new THREE.RingGeometry(shape.ri, Math.min(shape.ro, 30), 72);
+  if (shape.k === 'cone') return new THREE.CircleGeometry(shape.r, 24, shape.f - Math.PI / 2 - shape.a / 2, shape.a);
   return new THREE.PlaneGeometry(shape.w, shape.h);
 }
 
@@ -58,7 +61,8 @@ function tilesIn(shape, size) {
 /** Light rising off the outline of a hit. */
 function curtain(shape, color, height) {
   let geo;
-  if (shape.k === 'circle') geo = new THREE.CylinderGeometry(shape.r, shape.r, height, 48, 1, true);
+  if (shape.k === 'cone') geo = new THREE.CylinderGeometry(shape.r, shape.r, height, 24, 1, true, shape.f - shape.a / 2, shape.a);
+  else if (shape.k === 'circle') geo = new THREE.CylinderGeometry(shape.r, shape.r, height, 48, 1, true);
   else if (shape.k === 'donut') geo = new THREE.CylinderGeometry(shape.ri, shape.ri, height, 48, 1, true);
   else {
     geo = new THREE.BoxGeometry(shape.w, height, shape.h);
@@ -109,6 +113,26 @@ function diamonds(kind) {
       g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke(); g.strokeStyle = color;
     }
   });
+}
+
+const TALL = { cleave: 9, leap: 8, quake: 2.2, thrust: 5 };
+
+/** Stone thrown up along the ring a shockwave has reached. */
+function rubble(shape) {
+  const r = shape.k === 'donut' ? (shape.ri + shape.ro) / 2 : shape.r * 0.6;
+  const n = Math.round(r * 3.2);
+  const m = new THREE.InstancedMesh(new THREE.ConeGeometry(0.55, 1.9, 4), new THREE.MeshStandardMaterial({ color: 0x8a7a62, roughness: 0.9, transparent: true }), n);
+  const o = new THREE.Object3D();
+  for (let i = 0; i < n; i++) {
+    const a = ((i + Math.random() * 0.6) / n) * Math.PI * 2;
+    const d = r + (Math.random() - 0.5) * 3.6;
+    o.position.set(shape.x + Math.sin(a) * d, 0.5, shape.z + Math.cos(a) * d);
+    o.rotation.set((Math.random() - 0.5) * 0.9, Math.random() * 3, (Math.random() - 0.5) * 0.9);
+    o.scale.setScalar(Math.hypot(o.position.x, o.position.z) > 25.5 ? 0 : 0.6 + Math.random() * 0.8);
+    o.updateMatrix();
+    m.setMatrixAt(i, o.matrix);
+  }
+  return m;
 }
 
 const ELECTROPE = new THREE.MeshStandardMaterial({ color: 0x4a3f78, metalness: 0.7, roughness: 0.3, emissive: 0x4b2ba0, emissiveIntensity: 0.6 });
@@ -166,16 +190,19 @@ export class Fx {
     const shape = e.shape.tiles ? clipToArena(e.shape, ARENA_HALF) : e.shape;
     if (e.shape.tiles) for (const s of tilesIn(shape, (2 * ARENA_HALF) / e.shape.tiles)) g.add(decal(s, color, 0.3));
     else g.add(decal(shape, color, 0.6));
-    g.add(curtain(shape, color, e.style === 'cleave' ? 9 : 3.6));
+    if (e.style === 'quake') g.add(rubble(shape));
+    if (e.style === 'storm') g.add(bolt(new THREE.Vector3(shape.x, 22, shape.z), new THREE.Vector3(shape.x, 0, shape.z), color, 0.16));
+    g.add(curtain(shape, color, TALL[e.style] ?? 3.6));
     this.fadeOut(g, now, e.style === 'gleam' || e.shape.tiles ? 2 : 0.7); // these linger so they can be counted
   }
 
   dive(e, now) {
-    const from = new THREE.Vector3(this.world.boss.root.position.x, BOSS_HEIGHT + 3, this.world.boss.root.position.z);
+    const b = this.world.boss.root.position;
+    const from = e.drop ? new THREE.Vector3(e.x, 40, e.z) : new THREE.Vector3(b.x, BOSS_HEIGHT + 3, b.z);
     const to = new THREE.Vector3(e.x, 0.1, e.z);
     const g = new THREE.Group();
     const len = from.distanceTo(to);
-    const streak = new THREE.Mesh(new THREE.ConeGeometry(0.8, len, 10, 1, true), additive(0xff6fd0, 0.55));
+    const streak = new THREE.Mesh(new THREE.ConeGeometry(0.8, len, 10, 1, true), additive(e.drop ? 0x5aa8ff : 0xff6fd0, 0.55));
     streak.position.copy(from).lerp(to, 0.5);
     streak.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), from.clone().sub(to).normalize());
     g.add(streak);
@@ -196,7 +223,7 @@ export class Fx {
   }
 
   blink(e, now) {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.6, 16, 20, 1, true), additive(0xb06cff, 0.6));
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(e.small ? 0.8 : 1.6, e.small ? 1.3 : 2.6, 16, 20, 1, true), additive(0xb06cff, 0.6));
     col.position.set(e.x, 8, e.z);
     this.fadeOut(col, now, 0.6);
   }
@@ -351,6 +378,69 @@ export class Fx {
     });
   }
 
+  /** The blue marker over someone a dragoon is about to land on. */
+  fx_leapmark(f) {
+    const s = glyph((g, w) => {
+      const c = w / 2;
+      g.translate(c, c);
+      g.shadowColor = '#2f8cff'; g.shadowBlur = 14;
+      g.strokeStyle = '#7fd0ff'; g.fillStyle = '#bfeaff';
+      g.lineWidth = 9; g.beginPath(); g.arc(0, 0, 58, 0, 7); g.stroke();
+      g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 34, 0, 7); g.stroke();
+      for (let i = 0; i < 8; i++) {
+        g.beginPath(); g.moveTo(-9, -70); g.lineTo(16, -84); g.lineTo(4, -112); g.lineTo(26, -78); g.lineTo(10, -62); g.fill();
+        g.rotate(Math.PI / 4);
+      }
+      g.lineWidth = 6; g.beginPath(); g.moveTo(0, -44); g.lineTo(0, 44); g.moveTo(-14, 26); g.lineTo(0, 46); g.lineTo(14, 26); g.stroke();
+    }, 256, 256);
+    s.scale.setScalar(2.3);
+    this.add(s, f.at, f.end, (t) => {
+      const p = this.world.memberPos(f.slot);
+      s.position.set(p.x, p.y + 4.1, p.z);
+      s.material.rotation = -t * 1.6;
+      s.material.opacity = Math.min(1, t * 4);
+    });
+  }
+
+  /** A puddle that spreads until it goes off. Its real edge is only reached at the end. */
+  fx_puddle(f) {
+    const g = new THREE.Group();
+    const dark = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0x0c0206, transparent: true, opacity: 0.72, depthWrite: false }));
+    const rim = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48), additive(0xff2a48, 0.95));
+    g.add(dark, rim);
+    for (const [r, len] of [[0.72, 2.2], [0.5, 1.6], [0.28, 2.6]]) {
+      const arc = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.07, 32, 1, r * 9, len), additive(0xd01f3a, 0.7));
+      g.add(arc);
+    }
+    g.rotation.x = -Math.PI / 2;
+    g.position.set(f.x, 0.03 + (Math.abs(f.x) + Math.abs(f.z)) * 0.0004, f.z);
+    this.add(g, f.at, f.end, (t, k) => {
+      g.scale.setScalar((f.from + (f.to - f.from) * k) * Math.min(1, t * 3));
+      g.children.forEach((m, i) => { if (i > 1) m.rotation.z = -t * (1.4 + i * 0.5); });
+    });
+  }
+
+  fx_tower(f) {
+    const g = new THREE.Group();
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(f.r, 48), additive(0x4fb8ff, 0.22));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(f.r - 0.2, f.r, 48), additive(0xbfefff, 0.95));
+    disc.rotation.x = ring.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.09;
+    ring.position.y = 0.1;
+    const column = curtain({ k: 'circle', x: 0, z: 0, r: f.r }, 0x6fc8ff, 7);
+    const sword = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), additive(0xdff6ff, 0.9));
+    sword.scale.set(0.5, 2, 0.5);
+    g.add(disc, ring, column, sword);
+    g.position.set(f.x, 0, f.z);
+    this.add(g, f.at, f.end, (t, k) => {
+      const grow = Math.min(1, t * 2);
+      g.scale.set(grow, grow, grow);
+      sword.position.y = 9 - 7 * k;
+      sword.rotation.y = t * 2;
+      column.material.opacity = 0.24 + 0.08 * Math.sin(t * 5);
+    });
+  }
+
   fx_stackmark(f) {
     const g = new THREE.Group();
     const ring = new THREE.Mesh(new THREE.RingGeometry(5.8, 6, 64), additive(0xffc861, 0.8));
@@ -371,6 +461,29 @@ export class Fx {
       arrows.forEach((a, i) => a.position.set(Math.sin((i * Math.PI) / 2) * d, 0.5, Math.cos((i * Math.PI) / 2) * d));
     });
   }
+}
+
+/** A tether between an enemy and whoever holds it. */
+export function tetherLine(scene) {
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 8), additive(0xfff0c0, 0.95));
+  const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1, 10), additive(0xff8a2a, 0.5));
+  g.add(core, halo);
+  scene.add(g);
+  const up = new THREE.Vector3(0, 1, 0);
+  const [a, b] = [new THREE.Vector3(), new THREE.Vector3()];
+  return {
+    update(from, to, now) {
+      a.copy(from).setY(2.2);
+      b.copy(to).setY(to.y + 1.1);
+      const len = a.distanceTo(b);
+      g.position.copy(a).lerp(b, 0.5);
+      g.quaternion.setFromUnitVectors(up, b.sub(a).normalize());
+      g.scale.set(1, len, 1);
+      halo.material.opacity = 0.42 + 0.16 * Math.sin(now * 12);
+    },
+    dispose() { g.removeFromParent(); for (const m of g.children) { m.geometry.dispose(); m.material.dispose(); } },
+  };
 }
 
 /** Purple cube that floats over anyone carrying an Electrical Condenser. */

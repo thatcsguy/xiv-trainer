@@ -1,16 +1,31 @@
 // The boss (Blender model) and the eight party members (built from primitives).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { ROLE_COLORS } from '/shared/party.js';
 
 const BOSS_SCALE = 3.5;
 export const BOSS_HEIGHT = 7.6;
 
+/** Target circle. The gap at the back and the arrow at the front show which way they face. */
+function targetRing(r) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff6a5c, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.15, r, 72, 1, Math.PI * 0.75, Math.PI * 1.5), mat);
+  const tip = new THREE.Mesh(new THREE.CircleGeometry(0.5, 3), mat);
+  ring.rotation.x = tip.rotation.x = -Math.PI / 2;
+  ring.position.y = tip.position.y = 0.03;
+  tip.position.z = r + 0.35;
+  tip.rotation.z = -Math.PI / 2;
+  g.add(ring, tip);
+  return g;
+}
+
 export class Boss {
   constructor(scene) {
     this.root = new THREE.Group();
     scene.add(this.root);
-    this.buildRing();
+    this.root.add(targetRing(5));
     this.wing = 0;
     this.current = null;
   }
@@ -34,18 +49,6 @@ export class Boss {
     }
   }
 
-  /** Target circle. The gap at the back and the arrow at the front show her facing. */
-  buildRing() {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff6a5c, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(4.85, 5, 72, 1, Math.PI * 0.75, Math.PI * 1.5), mat);
-    const tip = new THREE.Mesh(new THREE.CircleGeometry(0.5, 3), mat);
-    ring.rotation.x = tip.rotation.x = -Math.PI / 2;
-    ring.position.y = tip.position.y = 0.03;
-    tip.position.z = 5.35;
-    tip.rotation.z = -Math.PI / 2;
-    this.root.add(ring, tip);
-  }
-
   play(name) {
     if (!this.clips || this.current === name) return;
     const next = this.clips[name] || this.clips.idle;
@@ -55,7 +58,10 @@ export class Boss {
     this.current = name;
   }
 
+  dispose() { this.root.removeFromParent(); }
+
   update(state, dt, now) {
+    this.root.visible = !state.hidden;
     this.root.position.set(state.x, 0, state.z);
     this.root.rotation.y = state.f;
     if (!this.mixer) return;
@@ -70,6 +76,71 @@ export class Boss {
       const orb = this.charge[side];
       orb.scale.setScalar(orb.scale.x + (want - orb.scale.x) * Math.min(1, dt * 9));
     }
+  }
+}
+
+/** How each knight is dressed: which pieces of knights.glb to show, their size and their colours. */
+const KNIGHTS = {
+  thordan: { pieces: ['king', 'greatsword'], scale: 4.1, ring: 5, plate: 0x9aa3bb, trim: 0xd9a441, cloth: 0x6d1420 },
+  dragoon: { pieces: ['knightcape', 'knighthelm', 'spear'], scale: 2.7, plate: 0x8f2f33, trim: 0xd9b36a, cloth: 0x3a2466 },
+  axe: { pieces: ['knightcape', 'knighthelm', 'axe'], scale: 2.7, plate: 0x6f6a58, trim: 0xe0b04c, cloth: 0x4a3410 },
+  paladin: { pieces: ['knightcape', 'sword', 'shield'], scale: 2.7, plate: 0xb9c3da, trim: 0xe8cf8a, cloth: 0x1f6a5e },
+};
+const OPTIONAL = ['king', 'knightcape', 'knighthelm', 'greatsword', 'sword', 'spear', 'axe', 'shield'];
+const QUICK = new Set(['swing', 'dash', 'slam', 'land']);
+let knightFile;
+
+/** King Thordan or one of his knights. */
+export class Knight {
+  constructor(scene, model) {
+    this.look = KNIGHTS[model];
+    this.root = new THREE.Group();
+    this.root.visible = false;
+    this.buf = [];
+    if (this.look.ring) this.root.add(targetRing(this.look.ring));
+    scene.add(this.root);
+  }
+
+  async load() {
+    const gltf = await (knightFile ||= new GLTFLoader().loadAsync('/assets/knights.glb'));
+    const body = cloneRig(gltf.scene);
+    body.scale.setScalar(this.look.scale);
+    for (const n of OPTIONAL) body.getObjectByName(n).visible = this.look.pieces.includes(n);
+    this.mats = [];
+    body.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      o.material = o.material.clone();
+      this.mats.push(o.material);
+      const tint = this.look[o.material.name];
+      if (tint) o.material.color.setHex(tint);
+    });
+    this.root.add(body);
+    this.mixer = new THREE.AnimationMixer(body);
+    this.clips = Object.fromEntries(gltf.animations.map((a) => [a.name, this.mixer.clipAction(a)]));
+  }
+
+  play(name) {
+    if (this.current === name) return;
+    const next = this.clips[name] || this.clips.idle;
+    const prev = this.clips[this.current];
+    next.reset().play();
+    if (prev && prev !== next) prev.crossFadeTo(next, QUICK.has(name) ? 0.12 : 0.35, false);
+    this.current = name;
+  }
+
+  update(state, dt) {
+    this.root.visible = !state.hidden;
+    this.root.position.set(state.x, 0, state.z);
+    this.root.rotation.y = state.f;
+    if (!this.mixer) return;
+    this.play(state.anim);
+    this.mixer.update(dt);
+  }
+
+  dispose() {
+    this.root.removeFromParent();
+    this.mats?.forEach((m) => m.dispose());
   }
 }
 

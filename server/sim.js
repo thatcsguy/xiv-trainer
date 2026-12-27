@@ -1,9 +1,9 @@
 // The fight engine. It knows nothing about any particular encounter: a fight is a list of timed
 // entries (see docs/authoring.md) and a strat is a list of timed positions. Both are plain data by
 // the time they reach this file.
-import { inShape, lineShape, tileCentre, dist } from '../shared/geometry.js';
-import { SLOTS, ABILITIES, STATUSES, RUN_SPEED } from '../shared/party.js';
-import { botTarget, botAbilities, stepsFor } from './bots.js';
+import { inShape, lineShape, tileCentre, dist, facing, pastEdge, keepInside, alongLine } from '../shared/geometry.js';
+import { SLOTS, ABILITIES, STATUSES, runSpeed } from '../shared/party.js';
+import { botTarget, botAbilities, stepsFor, decideSplit } from './bots.js';
 
 const VULN_MULT = 3;
 const REGEN_PER_SEC = 12;
@@ -11,6 +11,8 @@ const REGEN_DELAY = 1;
 const KO_GRACE = 2;
 const DOT_TICK = 3;
 const LETHAL = 999;
+const TETHER_REACH = 1; // how close to a tether's line you must be to take it
+const TETHER_HOLD = 0.5; // seconds before it can change hands again
 
 export function makeRng(seed) {
   let a = seed >>> 0;
@@ -51,6 +53,20 @@ export class Sim {
     this.reset();
   }
 
+  /** Switch encounter. Everyone keeps their slot. */
+  load(fight, strat) {
+    this.fight = fight;
+    this.strat = strat;
+    this.reset();
+  }
+
+  /** The boss, or one of the other enemies by id. */
+  enemy(id) {
+    const e = !id || id === 'boss' ? this.boss : this.adds.get(id);
+    if (!e) throw new Error(`No enemy ${id} on the field`);
+    return e;
+  }
+
   player(slot) { return this.players.find((p) => p.slot === slot); }
 
   emit(ev) { this.events.push(ev); }
@@ -62,9 +78,13 @@ export class Sim {
     this.fx = new Map();
     this.koLog = [];
     this.pending = [];
+    this.places = {};
+    this.splits = [];
     this.vars = null;
     this.grid = this.fight.arena.grid;
-    this.boss = { x: 0, z: 0, f: 0, anim: 'idle', animAt: 0, wings: false, cast: null, faceAggro: true };
+    this.boss = { x: 0, z: 0, f: 0, anim: 'idle', animAt: 0, wings: false, cast: null, faceAggro: true, targetable: true, hidden: false, ...this.fight.bossStart };
+    this.adds = new Map();
+    this.tethers = [];
     this.aggro = 'T1';
     for (const p of this.players) {
       Object.assign(p, { hp: 100, ko: false, statuses: [], lastHit: -99, graceUntil: -99, rescuedUntil: -99, cds: {}, used: new Set(), react: 0.3 });
@@ -82,11 +102,12 @@ export class Sim {
     this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0;
     this.vars = this.fight.roll(rng);
     this.steps = stepsFor(this.strat, this.vars);
+    this.splits = [...(this.strat.splits || [])];
     this.timeline = this.fight.timeline(this.vars).sort((a, b) => a.t - b.t);
     this.addHints();
     this.cursor = this.timeline.findIndex((e) => e.t >= cp.t);
     this.time = cp.t;
-    if (cp.setup) for (const entry of cp.setup) this.run(entry);
+    for (const entry of (typeof cp.setup === 'function' ? cp.setup(this.vars) : cp.setup) || []) this.run(entry);
     for (const p of this.players) p.react = 0.2 + rng.next() * 0.35;
     this.phase = 'running';
     this.emit({ e: 'start', from: cp.t, checkpoint: cp.id });
@@ -114,11 +135,15 @@ export class Sim {
       this.run(this.timeline[this.cursor++]);
       if (this.phase !== 'running') return;
     }
+    this.resolvePending();
+    while (this.splits.length && this.splits[0].at <= this.time) decideSplit(this, this.splits.shift());
     this.moveBots(dt);
+    this.moveEnemies();
+    this.passTethers();
     this.expireStatuses();
     this.tickDots(dt);
     for (const [id, f] of this.fx) if (f.end <= this.time) this.fx.delete(id);
-    if (this.boss.cast && this.time > this.boss.cast.at + this.boss.cast.dur) this.boss.cast = null;
+    for (const e of [this.boss, ...this.adds.values()]) if (e.cast && this.time > e.cast.at + e.cast.dur) e.cast = null;
     if (this.boss.faceAggro) {
       const t = this.player(this.aggro);
       if (dist(t.x, t.z, this.boss.x, this.boss.z) > 1) {
@@ -138,13 +163,16 @@ export class Sim {
   run(e) {
     switch (e.do) {
       case 'cast':
-        this.boss.cast = { name: e.name, at: this.time, dur: e.dur };
+        this.enemy(e.who).cast = { name: e.name, at: this.time, dur: e.dur };
         break;
       case 'boss':
-        for (const k of ['x', 'z', 'f', 'wings', 'faceAggro']) if (e[k] !== undefined) this.boss[k] = e[k];
+        for (const k of ['x', 'z', 'f', 'wings', 'faceAggro', 'targetable', 'hidden']) if (e[k] !== undefined) this.boss[k] = e[k];
         if (e.anim) { this.boss.anim = e.anim; this.boss.animAt = this.time; }
         if (e.blink) this.emit({ e: 'blink', x: this.boss.x, z: this.boss.z });
         break;
+      case 'enemy': this.putEnemy(e); break;
+      case 'leave': for (const id of e.ids) this.adds.delete(id); break;
+      case 'tether': this.tethers.push({ id: e.id, from: e.from, to: e.to, since: this.time }); break;
       case 'grid': this.grid = e.n; break;
       case 'fx': this.addFx(e); break;
       case 'status':
@@ -160,6 +188,46 @@ export class Sim {
     }
   }
 
+  /** Bring in another enemy, or change one that is already here. `glide` slides it to its new spot over that many seconds. */
+  putEnemy({ id, glide, anim, blink, model, name, ...to }) {
+    let a = this.adds.get(id);
+    if (!a) {
+      a = { id, model, name, x: 0, z: 0, f: 0, anim: 'idle', animAt: this.time, cast: null, ...to };
+      this.adds.set(id, a);
+    } else if (glide) {
+      a.glide = { from: [a.x, a.z], to: [to.x ?? a.x, to.z ?? a.z], at: this.time, dur: glide };
+      if (to.f !== undefined) a.f = to.f;
+    } else Object.assign(a, to);
+    if (anim) { a.anim = anim; a.animAt = this.time; }
+    if (blink) this.emit({ e: 'blink', x: a.x, z: a.z, small: true });
+  }
+
+  moveEnemies() {
+    for (const a of this.adds.values()) {
+      if (!a.glide) continue;
+      const k = Math.min(1, (this.time - a.glide.at) / a.glide.dur);
+      a.x = a.glide.from[0] + (a.glide.to[0] - a.glide.from[0]) * k;
+      a.z = a.glide.from[1] + (a.glide.to[1] - a.glide.from[1]) * k;
+      if (k >= 1) delete a.glide;
+    }
+  }
+
+  /** A tether jumps to whoever stands in its way. Someone already holding one cannot pick up a second. */
+  passTethers() {
+    for (const t of this.tethers) {
+      if (this.time - t.since < TETHER_HOLD) continue;
+      const src = this.enemy(t.from);
+      const holder = this.player(t.to);
+      let best = null;
+      for (const p of this.players) {
+        if (this.tethers.some((o) => o.to === p.slot)) continue;
+        const { len, along, off } = alongLine(src.x, src.z, holder.x, holder.z, p.x, p.z);
+        if (off <= TETHER_REACH && along > 0 && along < len && (!best || along < best.along)) best = { slot: p.slot, along };
+      }
+      if (best) { t.to = best.slot; t.since = this.time; }
+    }
+  }
+
   addFx({ do: _do, t: _t, ...spec }) {
     const f = { ...spec, id: ++this.fxId, at: this.time, end: this.time + (spec.dur ?? 1) };
     this.fx.set(f.id, f);
@@ -172,6 +240,7 @@ export class Sim {
     if (sel === 'sup' || sel === 'dps') return this.players.filter((p) => p.group === sel);
     if (sel === 'aggro') return [this.player(this.aggro)];
     if (sel?.status) return this.players.filter((p) => p.statuses.some((s) => s.id === sel.status));
+    if (sel?.tether) return this.tethers.filter((t) => t.id === sel.tether).map((t) => this.player(t.to));
     if (sel?.closest || sel?.farthest) {
       const sorted = [...this.players].sort((a, b) =>
         dist(a.x, a.z, this.boss.x, this.boss.z) - dist(b.x, b.z, this.boss.x, this.boss.z));
@@ -183,35 +252,78 @@ export class Sim {
   /**
    * Resolve one attack. Positions are snapshotted here, at the instant the entry fires.
    * With `select`, the shape is copied onto every selected player; without it, it sits where it was authored.
+   * With `lock`, it is aimed now but lands that many seconds later on whoever is standing there then.
    */
   resolveHit(e) {
-    const spots = this.players.map((p) => ({ p, x: p.x, z: p.z }));
     const targets = e.select ? this.select(e.select) : [null];
-    const instances = targets.map((t) => {
-      let shape = null;
-      if (e.line && t) shape = lineShape(this.boss.x, this.boss.z, t.x, t.z, e.length ?? 60, e.line);
-      else if (e.shape && t) {
-        const [x, z] = e.snap ? tileCentre(t.x, t.z, this.fight.arena.half, e.snap) : [t.x, t.z];
-        shape = { ...e.shape, x, z, tiles: e.snap };
-      } else if (e.shape) shape = e.shape;
-      let victims;
-      if (!shape) victims = this.players;
-      else victims = spots.filter((s) => inShape(shape, s.x, s.z)).map((s) => s.p);
-      return { t, shape, victims };
-    });
-    for (const { t, shape, victims } of instances) {
+    const instances = targets.map((t) => ({ t, shape: this.shapeFor(e, t) }));
+    if (e.lock) {
+      this.pending.push({ at: this.time + e.lock, e, instances });
+      for (const { shape } of instances) this.addFx({ fx: 'tele', dur: e.lock, shape, hidden: !e.telegraph });
+      return;
+    }
+    this.land(e, instances);
+  }
+
+  resolvePending() {
+    const due = this.pending.filter((p) => p.at <= this.time);
+    if (!due.length) return;
+    this.pending = this.pending.filter((p) => p.at > this.time);
+    for (const { e, instances } of due) this.land(e, instances);
+  }
+
+  /** Where this attack lands: its own shape, a copy on the target, or one aimed from an enemy. */
+  shapeFor(e, t) {
+    const src = e.line || e.cone || e.falloff ? this.enemy(e.from) : null;
+    if (e.cone) {
+      const f = t ? facing(src.x, src.z, t.x, t.z) : src.f;
+      return { k: 'cone', x: src.x, z: src.z, f, ...e.cone };
+    }
+    if (e.line && t) return lineShape(src.x, src.z, t.x, t.z, e.toTarget ? dist(src.x, src.z, t.x, t.z) + 0.5 : e.length ?? 60, e.line);
+    if (e.shape && t) {
+      const [x, z] = e.snap ? tileCentre(t.x, t.z, this.fight.arena.half, e.snap) : [t.x, t.z];
+      return { ...e.shape, x, z, tiles: e.snap };
+    }
+    return e.shape ?? null;
+  }
+
+  land(e, instances) {
+    const spots = this.players.map((p) => ({ p, x: p.x, z: p.z }));
+    for (const i of instances) i.victims = i.shape ? spots.filter((s) => inShape(i.shape, s.x, s.z)).map((s) => s.p) : this.players;
+    for (const [n, { t, shape, victims }] of instances.entries()) {
       if (e.boom !== false) this.emit({ e: 'boom', name: e.name, style: e.style, shape, on: t?.slot });
-      if (e.dive && t) this.emit({ e: 'dive', x: t.x, z: t.z });
+      if (e.dive && t) this.emit({ e: 'dive', x: t.x, z: t.z, drop: e.dive === 'drop' });
       if (e.beam && t) this.emit({ e: 'beam', slot: t.slot });
+      if (e.arrive && t) this.putEnemy({ ...e.arrive[n], x: t.x, z: t.z });
+      let base = e.dmg;
+      if (e.falloff && t) {
+        const src = this.enemy(e.from);
+        const { near, far, dmg } = e.falloff;
+        const k = Math.min(1, Math.max(0, (dist(src.x, src.z, t.x, t.z) - near) / (far - near)));
+        base = dmg + (e.dmg - dmg) * k;
+      }
+      if (e.charge && t) this.charge(e, t);
       for (const v of victims) {
         const isTarget = v === t;
-        let dmg = isTarget || e.others === undefined ? e.dmg : e.others;
+        let dmg = isTarget || e.others === undefined ? base : e.others;
         if (e.tanks !== undefined && v.role === 'tank') dmg = e.tanks;
-        if (e.split) dmg = e.dmg / victims.length;
+        if (e.nonTanks !== undefined && v.role !== 'tank') dmg = e.nonTanks;
+        if (e.split) dmg = (e.dmg / victims.length) * (v.role === 'tank' ? e.tankShare ?? 1 : 1);
         const inflict = [...(e.inflict || []), ...((!isTarget && e.inflictOthers) || [])];
-        this.damage(v, { ...e, dmg, inflict, clipped: !!t && !isTarget && !e.split });
+        this.damage(v, { ...e, dmg, inflict, clipped: !!t && !isTarget && !e.split, short: base > e.dmg });
       }
+      // One explosion however many towers were missed.
+      if (e.empty && !victims.length && !this.pending.some((x) => x.e.name === e.empty.hit.name)) this.pending.push({ at: this.time + e.empty.after, e: e.empty.hit, instances: [{ t: null, shape: null }] });
     }
+  }
+
+  /** The attacker runs to its target and stops just short of them. */
+  charge(e, t) {
+    const src = this.enemy(e.from);
+    const d = dist(src.x, src.z, t.x, t.z);
+    const k = Math.max(0, d - 1.5) / (d || 1);
+    this.putEnemy({ id: e.from, x: src.x + (t.x - src.x) * k, z: src.z + (t.z - src.z) * k, f: facing(src.x, src.z, t.x, t.z), glide: e.charge, anim: 'dash' });
+    this.tethers = this.tethers.filter((x) => x.from !== e.from);
   }
 
   damage(p, e) {
@@ -234,6 +346,7 @@ export class Sim {
       let why = e.clipped ? `someone else's ${e.name}` : e.name;
       if (vulns.length && e.dmg < 100) why += ` with ${vulns.map((id) => STATUSES[id].name).join(' and ')}`;
       else if (e.split) why += ' without enough people sharing it';
+      else if (e.short && !e.clipped) why += ' from a tether that was too short';
       this.ko(p, why);
     }
   }
@@ -250,6 +363,7 @@ export class Sim {
   }
 
   applyStatus(p, id, dur, data = {}) {
+    if (p.ko && STATUSES[id].speed === 0) return; // the KO'd can always keep moving
     p.statuses = p.statuses.filter((s) => s.id !== id);
     p.statuses.push({ id, end: this.time + dur, dur, ...data });
   }
@@ -291,29 +405,32 @@ export class Sim {
 
   /** Server-side reposition. Bumping the epoch tells the owning client to accept it. */
   place(p, x, z) {
-    const lim = this.fight.arena.half - 0.3;
-    p.x = Math.max(-lim, Math.min(lim, x));
-    p.z = Math.max(-lim, Math.min(lim, z));
+    [p.x, p.z] = keepInside(this.fight.arena, x, z, 0.3);
     p.epoch++;
   }
 
-  speedOf(p) { return RUN_SPEED * (p.statuses.some((s) => s.id === 'sprint') ? 1.3 : 1); }
+  speedOf(p) { return runSpeed(p.statuses); }
 
   /** Position report from a human's client. Movement is client-led, like the real game. */
   humanMove(slot, { x, z, y = 0, f, epoch }) {
     const p = this.player(slot);
     if (epoch !== p.epoch || ![x, z, y, f].every(Number.isFinite)) return;
     if (dist(x, z, p.x, p.z) > 4) { p.epoch++; return; } // far beyond any legal step; snap them back
+    if (this.speedOf(p) === 0 && dist(x, z, p.x, p.z) > 0.5) { p.epoch++; return; }
     p.f = f;
     p.y = Math.max(0, Math.min(3, y));
-    const half = this.fight.arena.half;
-    if (Math.abs(x) > half || Math.abs(z) > half) {
-      if (this.phase === 'running') this.ko(p, 'falling off the platform');
+    const { arena } = this.fight;
+    if (pastEdge(arena, x, z) > 0) {
+      this.overTheEdge(p);
       this.place(p, x, z);
       return;
     }
     p.x = x;
     p.z = z;
+  }
+
+  overTheEdge(p) {
+    if (this.phase === 'running' && !p.ko) this.ko(p, this.fight.arena.wall ? `touching ${this.fight.arena.wall}` : 'falling off the platform');
   }
 
   moveBots(dt) {
@@ -346,14 +463,20 @@ export class Sim {
     const max = ab.charges || 1;
     const cd = p.cds[id] || (p.cds[id] = { charges: max, next: 0 });
     this.refreshCharges(cd, ab);
-    if (cd.charges < 1) return false;
+    if (cd.charges < 1 || this.speedOf(p) === 0) return false;
 
     const face = Number.isFinite(f) ? f : p.f;
     const other = this.players.find((q) => q.slot === target && q !== p);
     switch (ab.type) {
       case 'status': this.applyStatus(p, ab.status, ab.dur); break;
       case 'provoke': this.aggro = p.slot; break;
-      case 'dash': this.place(p, p.x + Math.sin(face) * ab.range, p.z + Math.cos(face) * ab.range); break;
+      case 'dash': {
+        const [x, z] = [p.x + Math.sin(face) * ab.range, p.z + Math.cos(face) * ab.range];
+        // A platform's edge stops a dash. A death wall does not.
+        if (this.fight.arena.wall && pastEdge(this.fight.arena, x, z) > 0) this.overTheEdge(p);
+        this.place(p, x, z);
+        break;
+      }
       case 'toBoss': {
         const d = dist(p.x, p.z, this.boss.x, this.boss.z);
         if (d > ab.range + 3 || d < 3) return false;
@@ -402,6 +525,8 @@ export class Sim {
     return {
       time: +this.time.toFixed(3), phase: this.phase, grid: this.grid, aggro: this.aggro,
       boss: this.boss,
+      adds: [...this.adds.values()].map(({ glide, ...a }) => a),
+      tethers: this.tethers.map(({ id, from, to }) => ({ id, from, to })),
       players: this.players.map((p) => ({
         slot: p.slot, name: p.name, human: p.human, x: +p.x.toFixed(3), z: +p.z.toFixed(3), y: +(p.y || 0).toFixed(2),
         f: +p.f.toFixed(3), epoch: p.epoch, hp: Math.round(p.hp), ko: p.ko,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim } from '../server/sim.js';
 import fight, { T, CAGE } from '../fights/m4s/fight.js';
 import strat from '../fights/m4s/strat-pf.js';
+import { FIGHTS } from '../fights/index.js';
 
 import { DT, pull } from './helpers.js';
 
@@ -137,8 +138,10 @@ test('Witch Hunt has exactly two moments of damage, and the lines swap between t
 });
 
 test('no plain raidwides: every hit needs a position, a target or a debuff', () => {
-  const { timeline } = pull(1);
-  for (const e of timeline.filter((x) => x.do === 'hit')) assert.ok(e.shape || e.select || e.line || e.inflict, `${e.name} at ${e.t}`);
+  for (const f of FIGHTS) {
+    const { timeline } = pull(1, f);
+    for (const e of timeline.filter((x) => x.do === 'hit')) assert.ok(e.shape || e.cone || e.select || e.line || e.inflict, `${f.fight.id}: ${e.name} at ${e.t}`);
+  }
 });
 
 test('a pull starts straight away', () => {

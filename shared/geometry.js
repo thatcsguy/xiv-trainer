@@ -4,6 +4,7 @@
 //   { k: 'circle', x, z, r }
 //   { k: 'donut',  x, z, ri, ro }
 //   { k: 'rect',   x, z, w, h, rot? }   centred; w along x, h along z before rotation
+//   { k: 'cone',   x, z, r, f, a }      points along facing f, a is the full angle
 
 export const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
@@ -23,8 +24,40 @@ export function inShape(s, px, pz) {
       const lz = dx * n + dz * c;
       return Math.abs(lx) <= s.w / 2 && Math.abs(lz) <= s.h / 2;
     }
+    case 'cone': {
+      if (dx * dx + dz * dz > s.r * s.r) return false;
+      const off = Math.atan2(dx, dz) - s.f;
+      return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) <= s.a / 2;
+    }
     default: throw new Error(`Unknown shape ${s.k}`);
   }
+}
+
+/** The spot r yalms from the centre on a compass bearing: 0 is north, 90 is east. */
+export const bearing = (r, deg) => [r * Math.sin((deg * Math.PI) / 180), -r * Math.cos((deg * Math.PI) / 180)];
+
+/** Which way to face from a to look at b. */
+export const facing = (ax, az, bx = 0, bz = 0) => Math.atan2(bx - ax, bz - az);
+
+/** How far a point is past the edge of the arena; negative inside. */
+export const pastEdge = (arena, x, z) => (arena.shape === 'circle' ? Math.hypot(x, z) : Math.max(Math.abs(x), Math.abs(z))) - arena.half;
+
+/** The closest spot at least `margin` inside the edge. */
+export function keepInside(arena, x, z, margin = 0) {
+  const lim = arena.half - margin;
+  if (arena.shape === 'circle') {
+    const d = Math.hypot(x, z);
+    return d > lim ? [(x / d) * lim, (z / d) * lim] : [x, z];
+  }
+  return [Math.max(-lim, Math.min(lim, x)), Math.max(-lim, Math.min(lim, z))];
+}
+
+/** Where p sits along the segment from a to b: how far along it, and how far off to the side. */
+export function alongLine(ax, az, bx, bz, px, pz) {
+  const len = dist(ax, az, bx, bz) || 1e-6;
+  const [ux, uz] = [(bx - ax) / len, (bz - az) / len];
+  const [dx, dz] = [px - ax, pz - az];
+  return { len, along: dx * ux + dz * uz, off: Math.abs(dx * uz - dz * ux) };
 }
 
 /** A line AoE of the given width starting at a and passing through b. */

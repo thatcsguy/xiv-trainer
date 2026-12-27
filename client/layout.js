@@ -4,6 +4,7 @@
 export const PANELS = {
   party:    { name: 'Party list',       x: 0.008, y: 0.02, scale: 1 },
   enemy:    { name: 'Boss castbar',     x: 0.5,   y: 0.015, scale: 1 },
+  enemies:  { name: 'Enemy list',       x: 0.008, y: 0.8, scale: 1 },
   mystatus: { name: 'Your status effects', x: 0.5, y: 0.80, scale: 1 },
   hotbar:   { name: 'Action bar',       x: 0.5,   y: 0.975, scale: 1, shape: 'row' },
   controls: { name: 'Trainer controls', x: 0.99,  y: 0.975, scale: 1 },

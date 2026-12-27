@@ -9,14 +9,21 @@ A fight exports:
 - `roll(rng)`: decide everything random, once per pull. Returns `vars`.
 - `timeline(vars)`: a list of `{ t, do, ... }` entries.
 - `onExpire`: what each status does when it runs out.
-- `frames`: named coordinate systems for strats, `(vars, spot) => [x, z]`.
-- `tags(vars, player)`: facts about a player that a strat may key spots on.
-- `checkpoints`: places a pull can start from.
+- `frames`: named coordinate systems for strats, `(vars, spot, { sim, player }) => [x, z]`.
+- `tags(vars, player, sim)`: facts about a player that a strat may key spots on.
+- `checkpoints`: places a pull can start from. `setup` is a list of entries, or a function of `vars` that returns one.
+- `model`: the main enemy's figure, `wicked-thunder` or a name from `KNIGHTS` in `client/actors.js`.
+- `arena`: `{ shape: 'square' | 'circle', half, look }`. `wall: 'the death wall'` makes the edge lethal to touch and names it in the KO message. Without it, people fall off.
+
+Add the fight and its strat to `fights/index.js`.
 
 | `do` | Fields |
 | --- | --- |
-| `cast` | `name`, `dur`: boss castbar |
-| `boss` | `x`, `z`, `f` (facing), `anim`, `wings`, `faceAggro`, `blink` |
+| `cast` | `name`, `dur`, `who`: castbar of the boss, or of the enemy with that id |
+| `boss` | `x`, `z`, `f` (facing), `anim`, `wings`, `faceAggro`, `blink`, `hidden`, `targetable` |
+| `enemy` | `id`, `name`, `model`, `x`, `z`, `f`, `anim`, `blink`: bring in another enemy, or change one that is there. `glide` slides it over that many seconds |
+| `leave` | `ids` |
+| `tether` | `id`, `from` (enemy), `to` (slot). Whoever steps onto the line takes it |
 | `fx` | `fx` plus its own fields, `dur`: a tell drawn by `client/fx.js` |
 | `grid` | `n`: tiles per side |
 | `status` | `select`, `id`, `dur`, `data` |
@@ -36,6 +43,11 @@ A `hit` snapshots positions at the instant it fires.
 - `dmg` out of 100 HP, `others` for damage to people who are not the target, `tanks` for damage to any tank, `split: true` to share it.
 - `kind`: `'phys'` or `'magic'`, tripled by the matching vulnerability. `pierce` ignores invulnerability.
 - `inflict`: statuses applied. `inflictOthers`: extra statuses for people who are not the target. A status with `data: { dot }` hurts every 3s. `avoidable` adds Damage Down. `lightning` is tripled by Lightning Resistance Down. `charges` adds to an Electrical Condenser.
+- `cone: { r, a }`: a cone from the boss, or from enemy `from`, at each selected player. `line` with `toTarget` ends at the target.
+- `lock`: aim now, land this many seconds later.
+- `select: { tether: id }`: whoever holds that tether. `falloff: { near, far, dmg }` makes the hit stronger up close.
+- `nonTanks`: damage to anyone who is not a tank. `tankShare` is a tank's part of a `split` hit.
+- `empty: { after, hit }`: a tower. If nobody stands in it, `hit` lands on everyone, once however many were missed.
 - `telegraph: true` draws it on the floor beforehand. Without that it only shows with hidden hitboxes on.
 
 ## A strat
@@ -47,5 +59,9 @@ A `hit` snapshots positions at the instant it fires.
 ```
 
 Bots use the latest step whose `at` has passed and whose `when` matches the pull. Set `at` after the tell appears, so bots do not know things early. `spots` is keyed by slot, or by the tags in `key` joined with `-`, such as `sup-short-3`. `uses` lists abilities to press at a time.
+
+A spot can use a different frame from its step: `{ frame: 'tether', at: [...] }`.
+
+`splits` are for groups that sort themselves out on the fly. `{ at, mark, frame, spots }` gives each player with that `mark` tag the spot that means the least walking, counting people as well as bots, and never changes it. Their number goes in `sim.places` for `tags` to use.
 
 A strat contains no code that runs during the fight, so one can be generated and swapped in.

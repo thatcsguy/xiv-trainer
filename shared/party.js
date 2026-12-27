@@ -7,7 +7,7 @@ export const ROLE_COLORS = { tank: '#4f8dff', healer: '#4fd36a', dps: '#ff5a5a' 
 export const ABILITIES = {
   sprint:   { name: 'Sprint', cd: 60, type: 'status', status: 'sprint', dur: 10, desc: 'Move 30% faster for 10s.' },
   kbimmune: { name: "Arm's Length / Surecast", cd: 120, type: 'status', status: 'kbimmune', dur: 6, desc: 'Immune to knockbacks for 6s.' },
-  invuln:   { name: 'Invulnerability', cd: 420, type: 'status', status: 'invuln', dur: 10, desc: 'Take no damage for 10s. Witch Hunt goes through it.' },
+  invuln:   { name: 'Invulnerability', cd: 420, type: 'status', status: 'invuln', dur: 10, desc: 'Take no damage for 10s. Some attacks go through it.' },
   provoke:  { name: 'Provoke', cd: 30, type: 'provoke', desc: 'Take top enmity.' },
   gapclose: { name: 'Gap closer', cd: 30, charges: 2, type: 'toBoss', range: 20, desc: 'Dash to the boss.' },
   rescue:   { name: 'Rescue', cd: 120, type: 'rescue', range: 30, desc: 'Pull your targeted party member to you.' },
@@ -33,7 +33,7 @@ export const SLOTS = [
 ];
 
 export const STATUSES = {
-  sprint:   { name: 'Sprint', good: true, desc: 'Movement speed is increased.' },
+  sprint:   { name: 'Sprint', good: true, speed: 1.3, desc: 'Movement speed is increased.' },
   kbimmune: { name: 'Knockback immunity', good: true, desc: 'Most knockback and draw-in effects are nullified.' },
   invuln:   { name: 'Invulnerable', good: true, desc: 'Impervious to most attacks.' },
   physvuln: { name: 'Physical Vulnerability Up', desc: 'Physical damage taken is increased.' },
@@ -43,4 +43,13 @@ export const STATUSES = {
   lightningdown:{ name: 'Lightning Resistance Down II', desc: 'Lightning resistance is significantly reduced.' },
   sustained:{ name: 'Sustained Damage', desc: 'Taking damage over time.' },
   damagedown:{ name: 'Damage Down', desc: 'Damage dealt is reduced.' },
+  stun:     { name: 'Stun', speed: 0, desc: 'Unable to move or act.' },
+  downed:   { name: 'Down for the Count', speed: 0, desc: 'Unable to move or act.' },
+  heavy:    { name: 'Heavy', speed: 0.6, desc: 'Movement speed is reduced.' },
+  paralysis:{ name: 'Paralysis', desc: 'Actions are sometimes interrupted.' },
 };
+
+/** Yalms per second with the given statuses on. */
+export function runSpeed(statuses) {
+  return statuses.reduce((v, s) => v * (STATUSES[s.id].speed ?? 1), RUN_SPEED);
+}

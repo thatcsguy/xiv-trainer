@@ -68,8 +68,6 @@ export class Stage {
     rim.position.set(-16, 14, -26);
     this.scene.add(key, rim);
 
-    this.buildFloor();
-    this.buildCity();
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -79,6 +77,109 @@ export class Stage {
     this.useBloom = true;
     addEventListener('resize', () => this.resize());
     this.resize();
+  }
+
+  /** Swap the platform and the scenery. Each is built the first time it is needed. */
+  setArena(arena) {
+    if (this.look === arena.look) return;
+    this.look = arena.look;
+    this.arenas ||= {};
+    for (const a of Object.values(this.arenas)) a.visible = false;
+    let a = this.arenas[arena.look];
+    if (!a) {
+      a = this.set = this.arenas[arena.look] = new THREE.Group();
+      this.scene.add(a);
+      if (arena.look === 'electrope') { this.buildFloor(); this.buildCity(); } else this.buildCathedral(arena.half);
+    }
+    a.visible = true;
+    const [sky, haze] = arena.look === 'electrope' ? [0x0a0818, 0x0d0a20] : [0x070b18, 0x0c1430];
+    this.scene.background.set(sky);
+    this.scene.fog.color.set(haze);
+  }
+
+  /** King Thordan's round stone platform, with the death wall round its edge. */
+  buildCathedral(r) {
+    const outer = r + 5;
+    const px = 2048;
+    const draw = (glow) => canvasTexture(px, (g, s) => {
+      const c = s / 2;
+      const u = c / outer; // pixels per yalm
+      const ring = (rad, w, style) => { g.strokeStyle = style; g.lineWidth = w * u; g.beginPath(); g.arc(c, c, rad * u, 0, 7); g.stroke(); };
+      g.fillStyle = glow ? '#000' : '#23262f';
+      g.fillRect(0, 0, s, s);
+      if (!glow) {
+        let seed = 11;
+        const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+        // courses of worn stone
+        for (let ri = 5; ri < r; ri += 2) {
+          const n = Math.round(ri * 1.7);
+          const turn = rnd() * 6;
+          for (let i = 0; i < n; i++) {
+            const a0 = turn + (i / n) * Math.PI * 2;
+            const v = 52 + rnd() * 20;
+            g.fillStyle = `rgb(${v}, ${v + 3}, ${v + 12})`;
+            g.beginPath();
+            g.arc(c, c, (ri + 1.93) * u, a0 + 0.05 / ri, a0 + (Math.PI * 2) / n);
+            g.arc(c, c, (ri + 0.05) * u, a0 + (Math.PI * 2) / n, a0 + 0.05 / ri, true);
+            g.fill();
+          }
+        }
+        g.fillStyle = '#343845';
+        g.beginPath(); g.arc(c, c, 5 * u, 0, 7); g.fill();
+      }
+      const gold = glow ? '#3a2a08' : '#8f7434';
+      ring(5, 0.35, gold); ring(12, 0.22, gold); ring(r - 0.6, 0.5, gold);
+      g.save();
+      g.translate(c, c);
+      g.fillStyle = gold;
+      for (let i = 0; i < 16; i++) { // ribs, long ones on the eight bearings
+        const long = i % 2 === 0;
+        g.beginPath();
+        g.moveTo(-0.16 * u, 5.2 * u); g.lineTo(0.16 * u, 5.2 * u); g.lineTo(0.07 * u, (long ? 20 : 11.8) * u); g.lineTo(-0.07 * u, (long ? 20 : 11.8) * u);
+        g.fill();
+        if (long) { g.beginPath(); g.moveTo(0, 0.8 * u); g.lineTo(0.55 * u, 2.6 * u); g.lineTo(0, 4.4 * u); g.lineTo(-0.55 * u, 2.6 * u); g.fill(); }
+        g.rotate(Math.PI / 8);
+      }
+      g.restore();
+    });
+    const top = new THREE.Mesh(new THREE.CircleGeometry(outer, 96), new THREE.MeshStandardMaterial({ map: draw(false), emissiveMap: draw(true), emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.75, metalness: 0.15 }));
+    top.rotation.x = -Math.PI / 2;
+    const slab = new THREE.Mesh(new THREE.CylinderGeometry(outer, outer - 6, 6, 64), new THREE.MeshStandardMaterial({ color: 0x1b1e28, roughness: 0.9 }));
+    slab.position.y = -3.02;
+    // Everything from the line outwards is the wall.
+    const wall = new THREE.Mesh(new THREE.RingGeometry(r, outer, 96), new THREE.MeshBasicMaterial({ color: 0x3f7bff, transparent: true, opacity: 0.16, depthWrite: false }));
+    wall.rotation.x = -Math.PI / 2;
+    wall.position.y = 0.025;
+    const line = new THREE.Mesh(new THREE.TorusGeometry(r, 0.09, 6, 128), new THREE.MeshBasicMaterial({ color: 0x8fc0ff }));
+    line.rotation.x = Math.PI / 2;
+    line.position.y = 0.05;
+    const fade = canvasTexture(64, (g, s) => { const k = g.createLinearGradient(0, 0, 0, s); k.addColorStop(0, '#000'); k.addColorStop(1, '#fff'); g.fillStyle = k; g.fillRect(0, 0, s, s); });
+    const veil = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2.4, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0x4f8dff, transparent: true, opacity: 0.35, alphaMap: fade, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    veil.position.y = 1.2;
+    this.set.add(top, slab, wall, line, veil);
+
+    // Columns and light a long way off, so the edge of the fight stays uncluttered.
+    const stone = new THREE.MeshStandardMaterial({ color: 0x2a3148, roughness: 0.9 });
+    const shaft = new THREE.InstancedMesh(new THREE.CylinderGeometry(2.6, 3.2, 90, 10), stone, 24);
+    const arch = new THREE.InstancedMesh(new THREE.TorusGeometry(8.4, 1.1, 8, 20, Math.PI), stone, 24);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      m.compose(new THREE.Vector3(Math.sin(a) * 66, -12, Math.cos(a) * 66), q.setFromAxisAngle(up, a), one);
+      shaft.setMatrixAt(i, m);
+      const b = a + Math.PI / 24;
+      m.compose(new THREE.Vector3(Math.sin(b) * 65.4, 32, Math.cos(b) * 65.4), q.setFromAxisAngle(up, b), one);
+      arch.setMatrixAt(i, m);
+      if (i % 3) continue;
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(9, 44), new THREE.MeshBasicMaterial({ color: [0x3f6bd0, 0x8a4fc0, 0xc08a3a][(i / 3) % 3], transparent: true, opacity: 0.4, side: THREE.DoubleSide, fog: false }));
+      glass.position.set(Math.sin(b) * 74, 12, Math.cos(b) * 74);
+      glass.rotation.y = b;
+      this.set.add(glass);
+    }
+    this.set.add(shaft, arch);
   }
 
   buildFloor() {
@@ -93,9 +194,9 @@ export class Stage {
     for (const [x, z, w, d] of [[0, -20.2, 40.8, 0.16], [0, 20.2, 40.8, 0.16], [-20.2, 0, 0.16, 40.8], [20.2, 0, 0.16, 40.8]]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), lip);
       m.position.set(x, 0.02, z);
-      this.scene.add(m);
+      this.set.add(m);
     }
-    this.scene.add(top, slab);
+    this.set.add(top, slab);
   }
 
   /** Waymarks come from the strat: { A: [x, z], 1: [x, z], ... }. Letters are round, numbers square. */
@@ -143,17 +244,17 @@ export class Stage {
       m.compose(new THREE.Vector3(Math.sin(a) * r, h / 2 - 46, Math.cos(a) * r), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a), new THREE.Vector3(w, h, w));
       towers.setMatrixAt(i, m);
     }
-    this.scene.add(towers);
+    this.set.add(towers);
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(38 + i * 9, 0.22, 6, 96), new THREE.MeshBasicMaterial({ color: [0x7a4dff, 0xff4fc3, 0x3fc4ff][i], transparent: true, opacity: 0.55 }));
       ring.rotation.x = Math.PI / 2;
       ring.position.y = -7 - i * 5;
-      this.scene.add(ring);
+      this.set.add(ring);
     }
   }
 
   setGrid(n) {
-    if (this.grid === n || !this.floors[n]) return;
+    if (this.grid === n || !this.floors?.[n]) return;
     this.grid = n;
     Object.assign(this.floorMat, this.floors[n]);
     this.floorMat.needsUpdate = true;

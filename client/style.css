@@ -65,11 +65,21 @@ button:disabled { opacity: .4; cursor: default; }
 #tip b { display: block; color: var(--accent); }
 
 #enemy { width: min(420px, 40vw); text-align: center; pointer-events: none; }
+#enemy.gone > * { visibility: hidden; }
 #bossname { font-weight: 700; font-size: 16px; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
 #cast { position: relative; height: 24px; margin-top: 4px; background: rgba(0, 0, 0, .7); border: 1px solid var(--accent); border-radius: 3px; overflow: hidden; visibility: hidden; }
 #cast.on { visibility: visible; }
 #castfill { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(#b5722a, #7d4416); }
 #castname { position: relative; z-index: 1; line-height: 22px; font-weight: 600; text-shadow: 0 1px 2px #000; }
+
+/* Enemy list: everyone's castbar, including enemies you cannot target */
+#enemies { width: 300px; min-height: 192px; pointer-events: none; }
+.foe { display: flex; align-items: center; gap: 8px; height: 23px; padding: 0 6px; margin-bottom: 1px; background: linear-gradient(90deg, rgba(24, 10, 14, .85), rgba(24, 10, 14, .5) 70%, transparent); border-left: 3px solid #d0563f; }
+.foe span { flex: 0 0 104px; font-size: 12px; font-weight: 600; color: #ffd9c9; text-shadow: 0 0 3px #000, 0 1px 2px #000; white-space: nowrap; }
+.foe .casting { position: relative; flex: 1; height: 16px; background: rgba(0, 0, 0, .7); border: 1px solid #a8864a; border-radius: 2px; overflow: hidden; visibility: hidden; }
+.foe.on .casting { visibility: visible; }
+.foe .casting i { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(#b5722a, #7d4416); }
+.foe .casting b { position: relative; display: block; padding: 0 5px; font-size: 11px; line-height: 14px; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; }
 
 #banner { position: fixed; top: 19%; left: 50%; transform: translateX(-50%); padding: 7px 18px; background: rgba(110, 14, 32, .9); border-radius: 4px; font-weight: 600; font-size: 16px; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; }
 #banner.on { opacity: 1; }

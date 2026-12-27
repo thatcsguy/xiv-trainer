@@ -5,8 +5,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Sim } from './sim.js';
-import fight from '../fights/m4s/fight.js';
-import strat from '../fights/m4s/strat-pf.js';
+import { FIGHTS } from '../fights/index.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -37,7 +36,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const sim = new Sim({ fight, strat, seed: Number(process.env.SEED) || Date.now() });
+const sim = new Sim({ ...(FIGHTS.find((f) => f.fight.id === process.env.FIGHT) ?? FIGHTS[0]), seed: Number(process.env.SEED) || Date.now() });
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 const clients = new Map(); // socket -> { slot }
 
@@ -73,17 +72,30 @@ const handlers = {
   act: (ws, m) => { const { slot } = clients.get(ws); if (slot) sim.useAbility(slot, m.id, m); },
   start: (_ws, m) => sim.start(m.from),
   reset: () => sim.reset(),
+  fight: (_ws, m) => {
+    const next = FIGHTS.find((f) => f.fight.id === m.id);
+    if (!next || next.fight === sim.fight) return;
+    sim.load(next.fight, next.strat);
+    for (const c of clients.keys()) welcome(c);
+  },
 };
 
-wss.on('connection', (ws) => {
-  clients.set(ws, { slot: null });
+/** Everything a browser needs to draw the current encounter. */
+function welcome(ws) {
+  const { fight, strat } = sim;
   send(ws, {
     t: 'welcome',
-    fight: { id: fight.id, name: fight.name, boss: fight.boss, arena: fight.arena, checkpoints: fight.checkpoints.map(({ id, name, t }) => ({ id, name, t })) },
+    fights: FIGHTS.map((f) => ({ id: f.fight.id, name: f.fight.name })),
+    fight: { id: fight.id, name: fight.name, boss: fight.boss, model: fight.model, arena: fight.arena, checkpoints: fight.checkpoints.map(({ id, name, t }) => ({ id, name, t })) },
     strat: { name: strat.name, notes: strat.notes, waymarks: strat.waymarks || {} },
     fx: [...sim.fx.values()],
     kos: sim.koLog,
   });
+}
+
+wss.on('connection', (ws) => {
+  clients.set(ws, { slot: null });
+  welcome(ws);
   ws.on('message', (raw) => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }

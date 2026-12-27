@@ -310,9 +310,10 @@ function tags(v, p) {
 
 export default {
   id: 'm4s-p1',
-  name: 'AAC Light-heavyweight M4 (Savage)',
+  name: 'M4S: Wicked Thunder',
+  model: 'wicked-thunder',
   boss: 'Wicked Thunder',
-  arena: { half: HALF, grid: 4 },
+  arena: { shape: 'square', half: HALF, grid: 4, look: 'electrope' },
   checkpoints: [
     { id: 'pull', name: 'Bewitching Flight (start)', t: 0 },
     { id: 'narrow', name: 'Narrowing / Widening', t: T.narrow, setup: [{ do: 'boss', wings: true }] },

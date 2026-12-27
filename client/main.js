@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { SLOTS, ABILITIES, STATUSES, RUN_SPEED } from '/shared/party.js';
+import { SLOTS, ABILITIES, STATUSES, RUN_SPEED, runSpeed } from '/shared/party.js';
 import { Stage } from '/stage.js';
-import { Boss, Member } from '/actors.js';
-import { Fx, condenserCube } from '/fx.js';
+import { Boss, Knight, Member } from '/actors.js';
+import { Fx, condenserCube, tetherLine } from '/fx.js';
 import { Input, ACTIONS } from '/input.js';
 import { Layout } from '/layout.js';
 import { statusIcon, actionIcon, roleIcon } from '/icons.js';
@@ -18,18 +18,22 @@ const save = () => { try { localStorage.setItem('xiv-trainer', JSON.stringify(se
 
 // ---- world ----------------------------------------------------------------------------------
 const stage = new Stage($('view'));
-const boss = new Boss(stage.scene);
+let boss = null; // the current fight's main enemy, picked by setFight
+let bossModel = '';
+const foes = new Map(); // every other enemy on the field, by id
+const ties = new Map(); // tethers, by id
 const members = Object.fromEntries(SLOTS.map((s) => [s.id, new Member(stage.scene, s)]));
 let state = null;   // latest snapshot
 let stateAt = 0;    // performance.now() when it arrived
 let mySlot = null;
 let target = null;
-const me = { x: 0, z: 0, y: 0, vy: 0, f: Math.PI, epoch: -1, ox: 0, oz: 0 };
+const me = { speed: RUN_SPEED, x: 0, z: 0, y: 0, vy: 0, f: Math.PI, epoch: -1, ox: 0, oz: 0 };
 const cam = { yaw: 0, pitch: 0.55, dist: 23, focus: new THREE.Vector3() };
 
 const fightClock = () => (state ? state.time + Math.min(0.25, (performance.now() - stateAt) / 1000) : 0);
 const fx = new Fx(stage.scene, {
-  boss, memberPos: (slot) => members[slot].pos, aggro: () => state?.aggro ?? 'T1', hints: () => settings.hints,
+  get boss() { return boss; },
+  memberPos: (slot) => members[slot].pos, aggro: () => state?.aggro ?? 'T1', hints: () => settings.hints,
 });
 
 const cubes = Object.fromEntries(SLOTS.map((s) => {
@@ -206,12 +210,12 @@ function connect() {
       for (const e of m.ev) onEvent[e.e]?.(e);
       onSnapshot();
     } else if (m.t === 'welcome') {
-      $('bossname').textContent = m.fight.boss;
+      setFight(m);
       $('stratnotes').textContent = `Bots play "${m.strat.name}": ${m.strat.notes}`;
       stage.setWaymarks(m.strat.waymarks);
       const was = $('checkpoint').value;
       $('checkpoint').replaceChildren(...m.fight.checkpoints.map((c) => new Option(c.name, c.id)));
-      if (was) $('checkpoint').value = was;
+      if (m.fight.checkpoints.some((c) => c.id === was)) $('checkpoint').value = was;
       fx.clear();
       m.fx.forEach((f) => fx.start(f));
     } else if (m.t === 'joined') {
@@ -231,7 +235,63 @@ function connect() {
   };
 }
 
+function setFight({ fights, fight }) {
+  $('bossname').textContent = fight.boss;
+  $('fight').replaceChildren(...fights.map((f) => new Option(f.name, f.id)));
+  $('fight').value = fight.id;
+  stage.setArena(fight.arena);
+  if (bossModel === fight.model) return;
+  bossModel = fight.model;
+  boss?.dispose();
+  boss = fight.model === 'wicked-thunder' ? new Boss(stage.scene) : new Knight(stage.scene, fight.model);
+  boss.load().catch(modelFailed);
+}
+
+function modelFailed(e) { console.error(e); banner('An enemy model failed to load'); }
+
+/** Keep one figure per enemy and one line per tether, matching the snapshot. */
+function syncField() {
+  const now = performance.now();
+  for (const [id, f] of foes) if (!state.adds.some((a) => a.id === id && a.model === f.model)) { f.dispose(); foes.delete(id); }
+  for (const a of state.adds) {
+    let f = foes.get(a.id);
+    if (!f) {
+      f = Object.assign(new Knight(stage.scene, a.model), { model: a.model });
+      f.load().catch(modelFailed);
+      foes.set(a.id, f);
+    }
+    f.buf.push({ at: now, x: a.x, z: a.z, y: 0, f: a.f });
+    if (f.buf.length > 12) f.buf.shift();
+  }
+  for (const [id, t] of ties) if (!state.tethers.some((x) => x.id === id)) { t.dispose(); ties.delete(id); }
+  for (const t of state.tethers) if (!ties.has(t.id)) ties.set(t.id, tetherLine(stage.scene));
+}
+
+const foeRows = new Map();
+/** The enemy list: the only place to see what someone you cannot target is casting. */
+function drawEnemyList(clock) {
+  const list = state.adds.length || !state.boss.targetable ? [{ id: 'boss', name: $('bossname').textContent, cast: state.boss.cast }, ...state.adds] : [];
+  for (const [id, r] of foeRows) if (!list.some((e) => e.id === id)) { r.el.remove(); foeRows.delete(id); }
+  for (const e of list) {
+    let r = foeRows.get(e.id);
+    if (!r) {
+      const el = document.createElement('div');
+      el.className = 'foe';
+      el.innerHTML = '<span></span><div class="casting"><i></i><b></b></div>';
+      $('enemies').append(el);
+      r = { el, name: el.querySelector('span'), bar: el.querySelector('i'), cast: el.querySelector('b') };
+      foeRows.set(e.id, r);
+    }
+    setText(r.name, e.name);
+    r.el.classList.toggle('on', !!e.cast);
+    if (!e.cast) continue;
+    setText(r.cast, e.cast.name);
+    r.bar.style.transform = `scaleX(${Math.min(1, Math.max(0, (clock - e.cast.at) / e.cast.dur))})`;
+  }
+}
+
 function onSnapshot() {
+  syncField();
   const now = performance.now();
   for (const p of state.players) {
     const m = members[p.slot];
@@ -254,7 +314,8 @@ function onSnapshot() {
   }
   const live = state.phase === 'running';
   $('enemy').hidden = false;
-  $('cast').classList.toggle('on', !!state.boss.cast);
+  $('enemy').classList.toggle('gone', !state.boss.targetable);
+  $('cast').classList.toggle('on', !!state.boss.cast && state.boss.targetable);
   if (state.boss.cast) setText($('castname'), state.boss.cast.name);
   setText($('clock'), clockText(live || state.phase === 'done' ? Math.max(0, state.time) : 0));
   stage.setGrid(state.grid);
@@ -269,7 +330,7 @@ function onMySnapshot(p) {
     me.oz = far ? 0 : me.z + me.oz - p.z;
     me.x = p.x; me.z = p.z; me.epoch = p.epoch;
   }
-  me.sprint = p.statuses.some((s) => s.id === 'sprint');
+  me.speed = runSpeed(p.statuses);
   drawEffects($('mystatus'), myIcons, p.statuses);
   marker.visible = settings.spot && !!p.spot;
   if (p.spot) { marker.position.x = p.spot[0]; marker.position.z = p.spot[1]; }
@@ -382,6 +443,7 @@ $('settings').addEventListener('close', () => { if (input.capture) input.finishC
 function openSettings() { input.held.clear(); if (!$('settings').open) $('settings').showModal(); }
 $('pull').onclick = pull;
 $('reset').onclick = reset;
+$('fight').onchange = () => { send({ t: 'fight', id: $('fight').value }); $('view').focus(); };
 $('menu').onclick = openSettings;
 $('close').onclick = () => $('settings').close();
 $('settings').addEventListener('close', () => $('view').focus());
@@ -403,14 +465,14 @@ $('sens').oninput = () => { settings.sens = Number($('sens').value); save(); };
 function moveMe(dt) {
   const { fwd, right } = layout.editing || document.querySelector('dialog[open]') ? { fwd: 0, right: 0 } : input.move();
   const mag = Math.hypot(fwd, right);
-  if (mag > 0.01) {
+  if (mag > 0.01 && me.speed > 0) {
     const s = Math.sin(cam.yaw);
     const c = Math.cos(cam.yaw);
     // Camera looks along (-sin yaw, -cos yaw); its right is (cos yaw, -sin yaw).
     const dx = -s * fwd + c * right;
     const dz = -c * fwd - s * right;
     me.f = Math.atan2(dx, dz);
-    const v = RUN_SPEED * (me.sprint ? 1.3 : 1) * dt;
+    const v = me.speed * dt;
     me.x += dx * v;
     me.z += dz * v;
   }
@@ -469,7 +531,13 @@ function frame(nowMs) {
     if (cube.visible) { cube.position.set(m.pos.x, 3.2 + m.pos.y, m.pos.z); cube.rotation.set(0.6, now / 600, 0.4); }
   }
   const clock = fightClock();
-  boss.update(state.boss, dt, clock);
+  boss?.update(state.boss, dt, clock);
+  for (const a of state.adds) {
+    const f = foes.get(a.id);
+    f.update({ ...a, ...interpolate(f.buf, now - 70) }, dt);
+  }
+  for (const t of state.tethers) ties.get(t.id).update((t.from === 'boss' ? boss : foes.get(t.from)).root.position, members[t.to].pos, clock);
+  drawEnemyList(clock);
   fx.tick(clock);
   if (state.boss.cast) {
     const c = state.boss.cast;
@@ -494,5 +562,4 @@ buildParty();
 buildHotbar();
 buildBinds();
 connect();
-boss.load().catch((e) => { console.error(e); banner('The boss model failed to load'); });
 requestAnimationFrame(frame);

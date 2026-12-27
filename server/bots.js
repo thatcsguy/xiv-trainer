@@ -28,9 +28,32 @@ export function botTarget(sim, p) {
   const step = currentStep(sim, p);
   const spot = step && spotFor(sim, p, step);
   if (!spot) return { pos: sim.strat.lineup[p.slot] };
-  const frame = sim.fight.frames[step.frame || 'arena'];
-  if (!frame) throw new Error(`Strat step uses unknown frame ${step.frame}`);
-  return { pos: frame(sim.vars, spot), step };
+  return { pos: spotAt(sim, p, spot, step.frame), step };
+}
+
+/** A spot is [a, b] in the step's frame, or { frame, at } to use its own. */
+function spotAt(sim, p, spot, frameName = 'arena') {
+  const own = !Array.isArray(spot);
+  const name = own ? spot.frame : frameName;
+  const frame = sim.fight.frames[name];
+  if (!frame) throw new Error(`Strat uses unknown frame ${name}`);
+  return frame(sim.vars, own ? spot.at : spot, { sim, player: p });
+}
+
+function orders(n) {
+  if (n === 0) return [[]];
+  return orders(n - 1).flatMap((o) => Array.from({ length: n }, (_, i) => [...o.slice(0, i), n - 1, ...o.slice(i)]));
+}
+
+/** Share out a split's spots so the group walks as little as possible. Decided once, humans included. */
+export function decideSplit(sim, split) {
+  const who = sim.players.filter((p) => sim.fight.tags(sim.vars, p, sim).mark === split.mark);
+  const cost = (o) => who.reduce((sum, p, i) => {
+    const [x, z] = spotAt(sim, p, split.spots[o[i]], split.frame);
+    return sum + Math.hypot(x - p.x, z - p.z);
+  }, 0);
+  const best = orders(who.length).reduce((a, b) => (cost(b) < cost(a) ? b : a));
+  who.forEach((p, i) => { sim.places[p.slot] = best[i]; });
 }
 
 export function botAbilities(sim, p, goal) {

@@ -4,8 +4,8 @@ import strat from '../fights/m4s/strat-pf.js';
 
 export const DT = 1 / 30;
 
-export function pull(seed, { checkpoint, each, strat: s = strat } = {}) {
-  const sim = new Sim({ fight, strat: s, seed });
+export function pull(seed, { checkpoint, each, fight: f = fight, strat: s = strat } = {}) {
+  const sim = new Sim({ fight: f, strat: s, seed });
   sim.start(checkpoint);
   while (sim.phase === 'running') {
     sim.tick(DT);
