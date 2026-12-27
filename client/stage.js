@@ -96,16 +96,16 @@ export class Stage {
       this.scene.add(m);
     }
     this.scene.add(top, slab);
-    this.buildWaymarks();
   }
 
-  /** Cardinal letters and intercardinal numbers, in the colours the game uses. */
-  buildWaymarks() {
-    const marks = [
-      ['A', 0, -10, '#ff5b5b'], ['B', 10, 0, '#ffd84d'], ['C', 0, 10, '#58b7ff'], ['D', -10, 0, '#c273ff'],
-      ['1', 10, -10, '#ff5b5b'], ['2', 10, 10, '#ffd84d'], ['3', -10, 10, '#58b7ff'], ['4', -10, -10, '#c273ff'],
-    ];
-    for (const [text, x, z, color] of marks) {
+  /** Waymarks come from the strat: { A: [x, z], 1: [x, z], ... }. Letters are round, numbers square. */
+  setWaymarks(marks) {
+    this.waymarks?.removeFromParent();
+    this.waymarks = new THREE.Group();
+    this.scene.add(this.waymarks);
+    const colors = { A: '#ff5b5b', B: '#ffd84d', C: '#58b7ff', D: '#c273ff', 1: '#ff5b5b', 2: '#ffd84d', 3: '#58b7ff', 4: '#c273ff' };
+    for (const [text, [x, z]] of Object.entries(marks)) {
+      const color = colors[text];
       const tex = canvasTexture(128, (g) => {
         g.strokeStyle = color; g.lineWidth = 5; g.globalAlpha = 0.8;
         if (Number(text)) g.strokeRect(12, 12, 104, 104);
@@ -113,10 +113,10 @@ export class Stage {
         g.globalAlpha = 1; g.fillStyle = color; g.font = '700 68px "Segoe UI", sans-serif';
         g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 69);
       });
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.55, depthWrite: false }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.75, depthWrite: false }));
       m.rotation.x = -Math.PI / 2;
       m.position.set(x, 0.015, z);
-      this.scene.add(m);
+      this.waymarks.add(m);
     }
   }
 

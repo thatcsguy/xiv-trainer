@@ -37,7 +37,7 @@ A `hit` snapshots positions at the instant it fires.
 
 ## A strat
 
-`lineup` is where everyone stands by default. `steps` is a sorted list:
+`lineup` is where everyone stands by default. `waymarks` places any of A to D and 1 to 4, such as `{ A: [-7.07, -7.07] }`. `steps` is a sorted list:
 
 ```js
 { id: 'hunt2', at: 21, by: 26.5, when: { huntRole: 'dps', huntBait: 'closest' }, frame: 'hunt2', spots: { T1: [-1, -3.4], ... } }

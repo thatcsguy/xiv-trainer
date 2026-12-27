@@ -13,15 +13,20 @@ const lineup = {
   T1: [0, -5], T2: [4, -3], M1: [-4, 3], M2: [4, 3], H1: [-6, 7], H2: [6, 7], R1: [-8, 1], R2: [8, 1],
 };
 
+// Letters on the intercardinals, each centred on the edge of the 10y point-blank circle.
+const EDGE = 10 * Math.SQRT1_2;
+const waymarks = { A: [-EDGE, -EDGE], B: [EDGE, -EDGE], C: [EDGE, EDGE], D: [-EDGE, EDGE] };
+
 // Clock spots for the dance, with healers and melee swapped from the usual clock.
 const CLOCK = { T1: 0, R2: 45, M2: 90, H2: 135, T2: 180, H1: 225, M1: 270, R1: 315 };
 const dance = (radii) => Object.fromEntries(Object.entries(CLOCK).map(([slot, deg]) => [slot, at(radii[slot[0]], deg)]));
 
 // Supports bait the first two sets, DPS the last two.
+// Intercardinals step from just inside their letter to just past it, or to the corner where four tiles meet (14.2y).
 const IN_FIRST = dance({ T: 3.2, M: 8.6, R: 9.0, H: 9.6 });
-const OUT_FIRST = dance({ T: 11.2, R: 12.8, M: 14, H: 18.5 });
+const OUT_FIRST = dance({ T: 10.6, R: 11.6, M: 12.8, H: 14.2 });
 const IN_LAST = dance({ M: 3.2, H: 8.7, T: 8.8, R: 9.6 });
-const OUT_LAST = dance({ M: 11.2, H: 12.8, T: 14, R: 18.5 });
+const OUT_LAST = dance({ M: 10.6, H: 11.6, T: 12.8, R: 14.2 });
 
 const danceSteps = DANCE_HITS.flatMap((hit, i) => {
   const from = i === 0 ? T.narrow + 1.5 : DANCE_HITS[i - 1] + 0.1;
@@ -122,6 +127,7 @@ export default {
   name: "Patrick's strat",
   notes: 'R/T/M/H lines, swapped-clock dance, clock spots for the counted hits, supports left and DPS right for Lightning Cage, main tank invulns Wicked Jolt.',
   lineup,
+  waymarks,
   steps: steps.sort((a, b) => a.at - b.at),
   uses: [{ slot: 'T1', ability: 'invuln', at: T.jolt + 3.5 }],
 };

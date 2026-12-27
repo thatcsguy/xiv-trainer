@@ -146,3 +146,8 @@ test('a pull starts straight away', () => {
   sim.start();
   assert.equal(sim.time, 0);
 });
+
+test('waymarks are the four letters, centred on the edge of the point-blank circle', () => {
+  assert.deepEqual(Object.keys(strat.waymarks), ['A', 'B', 'C', 'D']);
+  for (const [x, z] of Object.values(strat.waymarks)) assert.ok(Math.abs(Math.hypot(x, z) - 10) < 1e-9);
+});

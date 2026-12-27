@@ -80,7 +80,7 @@ wss.on('connection', (ws) => {
   send(ws, {
     t: 'welcome',
     fight: { id: fight.id, name: fight.name, boss: fight.boss, arena: fight.arena, checkpoints: fight.checkpoints.map(({ id, name, t }) => ({ id, name, t })) },
-    strat: { name: strat.name, notes: strat.notes },
+    strat: { name: strat.name, notes: strat.notes, waymarks: strat.waymarks || {} },
     fx: [...sim.fx.values()],
     kos: sim.koLog,
   });

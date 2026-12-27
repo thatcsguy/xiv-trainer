@@ -208,6 +208,7 @@ function connect() {
     } else if (m.t === 'welcome') {
       $('bossname').textContent = m.fight.boss;
       $('stratnotes').textContent = `Bots play "${m.strat.name}": ${m.strat.notes}`;
+      stage.setWaymarks(m.strat.waymarks);
       const was = $('checkpoint').value;
       $('checkpoint').replaceChildren(...m.fight.checkpoints.map((c) => new Option(c.name, c.id)));
       if (was) $('checkpoint').value = was;
