@@ -45,7 +45,7 @@ test('a player who stands still dies, stays in, and the fight carries on', () =>
 
 test('main tank without invuln dies to the second Wicked Jolt', () => {
   const sim = pull(9, { checkpoint: 'edge1', strat: { ...strat, uses: [] } });
-  assert.ok(sim.koLog.some((k) => k.slot === 'T1' && k.why === 'Wicked Jolt while vulnerable'), JSON.stringify(sim.koLog));
+  assert.ok(sim.koLog.some((k) => k.slot === 'T1' && k.why === 'Wicked Jolt with Magic Vulnerability Up'), JSON.stringify(sim.koLog));
 });
 
 test('provoke between the two Jolts works as a tank swap', () => {
@@ -111,10 +111,10 @@ test('on clock spots every counted line hits exactly one person', () => {
   }
 });
 
-test('stacking during the counted lines overcharges people and wipes the party', () => {
+test('stacking during the counted lines makes huge explosions that wipe the party', () => {
   const stacked = { ...strat, steps: strat.steps.map((s) => (s.id === 'edge2clock' ? { ...s, spots: Object.fromEntries(Object.keys(s.spots).map((k) => [k, [0, 7]])) } : s)) };
   const sim = pull(3, { checkpoint: 'edge2', strat: stacked });
-  assert.equal(new Set(sim.koLog.filter((k) => k.why.includes('overcharged')).map((k) => k.slot)).size, 8);
+  assert.equal(new Set(sim.koLog.filter((k) => /Spark \(\d+ stacks\)/.test(k.why)).map((k) => k.slot)).size, 8);
 });
 
 test('tanks and melees hold the square next to the boss in Electrope Edge 1', () => {
@@ -154,16 +154,55 @@ test('waymarks are the four letters, centred on the edge of the point-blank circ
 
 test('condenser explosions cover rings of tiles around the tile the player is in', () => {
   // R1 is off-centre in the tile centred on (8, 8). Each probe is just inside or outside the blast's edge.
-  for (const [count, half] of [[1, 4], [2, 12], [3, 20]]) {
+  for (const [count, half] of [[1, 4], [2, 12], [3, 20], [4, 28]]) {
     const sim = new Sim({ fight, strat, seed: 3 });
     const probes = { M1: [8 - half + 0.1, 8], M2: [8, 8 - half + 0.1], H1: [8 - half - 0.1, 8], H2: [8, 8 - half - 0.1] };
-    for (const p of sim.players) sim.place(p, -19, 19);
+    for (const p of sim.players) Object.assign(p, { x: 99, z: 99 });
     sim.place(sim.player('R1'), 11.5, 4.5);
-    for (const [slot, [x, z]] of Object.entries(probes)) sim.place(sim.player(slot), x, z);
+    // Place directly, since the bigger blasts reach past the arena.
+    for (const [slot, [x, z]] of Object.entries(probes)) Object.assign(sim.player(slot), { x, z });
     const hit = [];
     sim.damage = (v) => hit.push(v.slot);
     sim.player('R1').statuses = [{ id: 'condenser', end: 0, count }];
     sim.expireStatuses();
     assert.deepEqual(hit.sort(), ['M1', 'M2', 'R1'], `${count} stacks`);
   }
+});
+
+/** Set off condensers with the given stacks, with everyone else out of the way. */
+function explode(stacks, spots) {
+  const sim = new Sim({ fight, strat, seed: 3 });
+  sim.phase = 'running';
+  for (const p of sim.players) Object.assign(p, { x: 99, z: 99 });
+  for (const [slot, [x, z]] of Object.entries(spots)) Object.assign(sim.player(slot), { x, z });
+  for (const [slot, count] of Object.entries(stacks)) sim.player(slot).statuses = [{ id: 'condenser', end: 0, count }];
+  sim.expireStatuses();
+  return sim;
+}
+
+test('4 stacks in a corner still leaves the far edge safe', () => {
+  const sim = explode({ R1: 4 }, { R1: [-16, -16], H1: [8, 8], H2: [16, 16] });
+  assert.deepEqual(sim.koLog.map((k) => k.slot).sort(), ['H1', 'R1']);
+  assert.equal(sim.player('H2').hp, 100);
+});
+
+test('one clipped explosion hurts and bleeds, two kill', () => {
+  const one = explode({ R1: 2 }, { R1: [0, 0], H1: [8, 0] });
+  assert.equal(one.koLog.length, 0);
+  assert.deepEqual(one.player('H1').statuses.map((s) => s.id).sort(), ['lightningdown', 'sustained']);
+  assert.deepEqual(one.player('R1').statuses.map((s) => s.id), ['lightningdown']);
+  const two = explode({ R1: 2, R2: 2 }, { R1: [0, 0], R2: [16, 0], H1: [8, 0] });
+  assert.deepEqual(two.koLog.map((k) => k.slot), ['H1']);
+  for (let i = 0; i < 150; i++) one.tickDots(DT);
+  assert.equal(one.player('H1').hp, 15);
+});
+
+test('Wicked Jolt kills a non-tank in the line but not the other tank', () => {
+  const sim = new Sim({ fight, strat, seed: 3 });
+  for (const p of sim.players) Object.assign(p, { x: 0, z: 99 });
+  for (const [i, slot] of ['T1', 'T2', 'R1'].entries()) Object.assign(sim.player(slot), { x: 0, z: -5 - i });
+  sim.start();
+  for (const [i, slot] of ['T1', 'T2', 'R1'].entries()) Object.assign(sim.player(slot), { x: 0, z: -5 - i });
+  sim.resolveHit(sim.timeline.find((e) => e.name === 'Wicked Jolt' && e.do === 'hit'));
+  assert.deepEqual(sim.koLog.map((k) => k.slot), ['R1']);
 });

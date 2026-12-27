@@ -46,6 +46,14 @@ export function tileCentre(x, z, half, n) {
   return [snap(x), snap(z)];
 }
 
+/** Cut an unrotated rect down to the part that is on the arena. */
+export function clipToArena(s, half) {
+  const cut = (c, size) => [Math.max(-half, c - size / 2), Math.min(half, c + size / 2)];
+  const [x0, x1] = cut(s.x, s.w);
+  const [z0, z1] = cut(s.z, s.h);
+  return { ...s, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, h: z1 - z0 };
+}
+
 /** Rotate a point clockwise (seen from above) by quarter turns. */
 export function quarterTurn([x, z], turns) {
   let p = [x, z];

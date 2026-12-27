@@ -1,12 +1,13 @@
 // Everything that flashes: tells that last a while, and hits that flash and fade.
 import * as THREE from 'three';
-import { lineShape } from '/shared/geometry.js';
+import { lineShape, clipToArena } from '/shared/geometry.js';
 import { BOSS_HEIGHT } from './actors.js';
 
 const COLORS = {
   electray: 0x6fd8ff, flight: 0xc46bff, dive: 0xff6fd0, vortex: 0x9a7bff, gleam: 0xbfe3ff, spark: 0xffe27a,
   cleave: 0xc46bff, star: 0xffa0f0, jolt: 0xff6a5c, cage: 0x8fd0ff, bolt: 0xffc861, raidwide: 0xb06cff,
 };
+const ARENA_HALF = 20;
 const NEAR = '#ff6fc4';
 const FAR = '#4fb4ff';
 
@@ -43,6 +44,15 @@ function decal(shape, color, opacity) {
   place(edge, shape, 0.05);
   g.add(fill, edge);
   return g;
+}
+
+/** One slightly inset square per floor tile, so the rings of an explosion can be counted. */
+function tilesIn(shape, size) {
+  const out = [];
+  for (let x = shape.x - shape.w / 2 + size / 2; x < shape.x + shape.w / 2; x += size) {
+    for (let z = shape.z - shape.h / 2 + size / 2; z < shape.z + shape.h / 2; z += size) out.push({ k: 'rect', x, z, w: size - 0.4, h: size - 0.4 });
+  }
+  return out;
 }
 
 /** Light rising off the outline of a hit. */
@@ -153,8 +163,11 @@ export class Fx {
       return;
     }
     const g = new THREE.Group();
-    g.add(decal(e.shape, color, 0.6), curtain(e.shape, color, e.style === 'cleave' ? 9 : 3.6));
-    this.fadeOut(g, now, e.style === 'gleam' ? 1.2 : 0.7); // gleam lines linger so they can be counted
+    const shape = e.shape.tiles ? clipToArena(e.shape, ARENA_HALF) : e.shape;
+    if (e.shape.tiles) for (const s of tilesIn(shape, (2 * ARENA_HALF) / e.shape.tiles)) g.add(decal(s, color, 0.3));
+    else g.add(decal(shape, color, 0.6));
+    g.add(curtain(shape, color, e.style === 'cleave' ? 9 : 3.6));
+    this.fadeOut(g, now, e.style === 'gleam' || e.shape.tiles ? 2 : 0.7); // these linger so they can be counted
   }
 
   dive(e, now) {

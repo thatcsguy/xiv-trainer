@@ -40,5 +40,7 @@ export const STATUSES = {
   magvuln:  { name: 'Magic Vulnerability Up', desc: 'Magic damage taken is increased.' },
   forked:   { name: 'Forked Lightning', desc: 'Lightning will strike the area around you when this effect expires.' },
   condenser:{ name: 'Electrical Condenser', desc: 'Stored lightning is released when this effect expires. The more hits taken, the larger the blast.' },
+  lightningdown:{ name: 'Lightning Resistance Down II', desc: 'Lightning resistance is significantly reduced.' },
+  sustained:{ name: 'Sustained Damage', desc: 'Taking damage over time.' },
   damagedown:{ name: 'Damage Down', desc: 'Damage dealt is reduced.' },
 };

@@ -18,6 +18,8 @@ const STATUS = {
   magvuln: g.shieldBroken('#7a3bd0', '#e6ccff') + '<path d="M46 34 L58 46 L51 46 V60 H41 V46 H34Z" transform="translate(4 -1) scale(.95)" fill="#7fe0ff" stroke="#101a4a" stroke-width="2.5"/>',
   forked: `<path d="M34 3 L22 24 H31 L16 44 H26 L18 61 L44 35 H34 L46 20 H36 L44 3Z" fill="#ffe66a" stroke="#6a2a00" stroke-width="2.2" stroke-linejoin="round"/><path d="M42 36 L52 45 H46 L55 59 M22 24 L10 30 L14 34 L6 45" fill="none" stroke="#d9b2ff" stroke-width="3.5" stroke-linejoin="round"/>`,
   condenser: '<path d="M32 5 L56 18 V46 L32 59 L8 46 V18Z" fill="#37206e" stroke="#c9a5ff" stroke-width="3" stroke-linejoin="round"/><path d="M8 18 L32 31 L56 18 M32 31 V59" stroke="#c9a5ff" stroke-width="2.5" fill="none"/>' + `<g transform="translate(13 10) scale(.6 .72)">${g.bolt('#fff3a6')}</g>`,
+  lightningdown: g.shieldBroken('#5b35a8', '#ffe98a') + `<g transform="translate(16 12) scale(.5 .6)">${g.bolt()}</g>` + '<path d="M46 34 L58 46 L51 46 V60 H41 V46 H34Z" transform="translate(4 -1) scale(.95)" fill="#ff5247" stroke="#2b0008" stroke-width="2.5"/>',
+  sustained: '<path d="M32 4 Q52 30 52 42 A20 19 0 0 1 12 42 Q12 30 32 4Z" fill="#e0304a" stroke="#fff" stroke-opacity=".8" stroke-width="2.5"/><path d="M22 42 Q22 51 31 53" fill="none" stroke="#ffc2cb" stroke-width="4" stroke-linecap="round"/>',
   damagedown: g.sword('#d5daf2') + g.down('#ff5247'),
   sprint: g.speed + g.boot,
   kbimmune: '<path d="M32 4 V38" stroke="#fff" stroke-width="6"/><circle cx="32" cy="10" r="6" fill="none" stroke="#fff" stroke-width="4"/><path d="M8 34 Q10 56 32 58 Q54 56 56 34 M20 22 H44 M8 34 L3 44 M8 34 L18 40 M56 34 L61 44 M56 34 L46 40" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>',

@@ -2,13 +2,14 @@
 // entries (see docs/authoring.md) and a strat is a list of timed positions. Both are plain data by
 // the time they reach this file.
 import { inShape, lineShape, tileCentre, dist } from '../shared/geometry.js';
-import { SLOTS, ABILITIES, RUN_SPEED } from '../shared/party.js';
+import { SLOTS, ABILITIES, STATUSES, RUN_SPEED } from '../shared/party.js';
 import { botTarget, botAbilities, stepsFor } from './bots.js';
 
 const VULN_MULT = 3;
 const REGEN_PER_SEC = 12;
 const REGEN_DELAY = 1;
 const KO_GRACE = 2;
+const DOT_TICK = 3;
 const LETHAL = 999;
 
 export function makeRng(seed) {
@@ -115,6 +116,7 @@ export class Sim {
     }
     this.moveBots(dt);
     this.expireStatuses();
+    this.tickDots(dt);
     for (const [id, f] of this.fx) if (f.end <= this.time) this.fx.delete(id);
     if (this.boss.cast && this.time > this.boss.cast.at + this.boss.cast.dur) this.boss.cast = null;
     if (this.boss.faceAggro) {
@@ -190,7 +192,7 @@ export class Sim {
       if (e.line && t) shape = lineShape(this.boss.x, this.boss.z, t.x, t.z, e.length ?? 60, e.line);
       else if (e.shape && t) {
         const [x, z] = e.snap ? tileCentre(t.x, t.z, this.fight.arena.half, e.snap) : [t.x, t.z];
-        shape = { ...e.shape, x, z };
+        shape = { ...e.shape, x, z, tiles: e.snap };
       } else if (e.shape) shape = e.shape;
       let victims;
       if (!shape) victims = this.players;
@@ -204,8 +206,10 @@ export class Sim {
       for (const v of victims) {
         const isTarget = v === t;
         let dmg = isTarget || e.others === undefined ? e.dmg : e.others;
+        if (e.tanks !== undefined && v.role === 'tank') dmg = e.tanks;
         if (e.split) dmg = e.dmg / victims.length;
-        this.damage(v, { ...e, dmg, clipped: !!t && !isTarget && !e.split });
+        const inflict = [...(e.inflict || []), ...((!isTarget && e.inflictOthers) || [])];
+        this.damage(v, { ...e, dmg, inflict, clipped: !!t && !isTarget && !e.split });
       }
     }
   }
@@ -214,9 +218,9 @@ export class Sim {
     const invuln = p.statuses.some((s) => s.id === 'invuln') && !e.pierce;
     const has = (id) => p.statuses.some((s) => s.id === id);
     let dmg = e.dmg;
-    if (e.kind === 'phys' && has('physvuln')) dmg *= VULN_MULT;
-    if (e.kind === 'magic' && has('magvuln')) dmg *= VULN_MULT;
-    const vulned = dmg > e.dmg;
+    const vulns = [['physvuln', e.kind === 'phys'], ['magvuln', e.kind === 'magic'], ['lightningdown', e.lightning]]
+      .filter(([id, applies]) => applies && has(id)).map(([id]) => id);
+    dmg *= VULN_MULT ** vulns.length;
     if (invuln) dmg = 0;
     const cond = p.statuses.find((s) => s.id === 'condenser');
     if (cond && e.charges) cond.count += 1;
@@ -227,9 +231,8 @@ export class Sim {
     p.lastHit = this.time;
     this.emit({ e: 'dmg', slot: p.slot, name: e.name, amount: Math.round(Math.min(dmg, LETHAL)) });
     if (p.hp <= 0) {
-      let why = e.name;
-      if (vulned) why += ' while vulnerable';
-      else if (e.clipped) why = `someone else's ${e.name}`;
+      let why = e.clipped ? `someone else's ${e.name}` : e.name;
+      if (vulns.length && e.dmg < 100) why += ` with ${vulns.map((id) => STATUSES[id].name).join(' and ')}`;
       else if (e.split) why += ' without enough people sharing it';
       this.ko(p, why);
     }
@@ -262,7 +265,19 @@ export class Sim {
     // Everything that expires on the same tick resolves together, from one snapshot.
     for (const [p, s] of popped) {
       const entry = this.fight.onExpire?.[s.id]?.(s);
-      if (entry) this.resolveHit({ ...entry, select: entry.room ? undefined : [p.slot] });
+      if (entry) this.resolveHit({ ...entry, select: [p.slot] });
+    }
+  }
+
+  /** Statuses with `dot` hurt every 3 seconds, like the game's damage over time. */
+  tickDots(dt) {
+    for (const p of this.players) {
+      for (const s of p.statuses.filter((x) => x.dot)) {
+        s.tick = (s.tick ?? 0) + dt;
+        if (s.tick < DOT_TICK) continue;
+        s.tick -= DOT_TICK;
+        this.damage(p, { name: STATUSES[s.id].name, dmg: s.dot, kind: 'dot' });
+      }
     }
   }
 

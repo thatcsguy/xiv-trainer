@@ -9,6 +9,8 @@ import { quarterTurn } from '../../shared/geometry.js';
 const HALF = 20;
 const PHYS_VULN = { id: 'physvuln', dur: 12 };
 const MAGIC_VULN = { id: 'magvuln', dur: 5 };
+const LIGHTNING_DOWN = { id: 'lightningdown', dur: 5 }; // est. duration
+const SUSTAINED = { id: 'sustained', dur: 15, data: { dot: 15 } }; // est. duration and strength
 
 // Section start times, also used by the strat.
 export const T = {
@@ -211,8 +213,8 @@ function timeline(v) {
       shape: { k: 'rect', x: cleave === 'west' ? -10 : 10, z: 0, w: 20, h: 40 },
     });
     add(at + 11.1, stars === 'spread'
-      ? { do: 'hit', name: 'Eight Star', select: 'all', shape: STAR, dmg: 40, kind: 'magic', charges: true, style: 'star', inflict: [MAGIC_VULN] }
-      : { do: 'hit', name: 'Four Star', select: pairTargets, shape: STAR, dmg: 110, split: true, kind: 'magic', charges: true, style: 'star', inflict: [MAGIC_VULN] });
+      ? { do: 'hit', name: 'Eight Star', select: 'all', shape: STAR, dmg: 40, kind: 'magic', charges: true, lightning: true, style: 'star', inflict: [MAGIC_VULN] }
+      : { do: 'hit', name: 'Four Star', select: pairTargets, shape: STAR, dmg: 110, split: true, kind: 'magic', charges: true, lightning: true, style: 'star', inflict: [MAGIC_VULN] });
     add(at + 12, { do: 'boss', faceAggro: true, anim: 'idle' });
   }
 
@@ -222,7 +224,7 @@ function timeline(v) {
   add(t + 1, { do: 'fx', fx: 'busterline', dur: 7.2 });
   for (const at of [t + 5, t + 8]) {
     add(at, {
-      do: 'hit', name: 'Wicked Jolt', select: 'aggro', line: 5, dmg: 60, others: 999, kind: 'magic', style: 'jolt',
+      do: 'hit', name: 'Wicked Jolt', select: 'aggro', line: 5, dmg: 60, others: 999, tanks: 60, kind: 'magic', style: 'jolt',
       inflict: [MAGIC_VULN],
     });
   }
@@ -237,12 +239,12 @@ function timeline(v) {
   cast(t + 6, 'Witchgleam', 3, 'conjure');
   v.zapOrder.forEach((slots, i) => {
     add(t + 9 + i * 2, { do: 'boss', anim: 'gleam' });
-    add(t + 9.3 + i * 2, { do: 'hit', name: 'Witchgleam', select: slots, line: GLEAM_WIDTH, length: 28, dmg: 12, kind: 'magic', charges: true, style: 'gleam', beam: true });
+    add(t + 9.3 + i * 2, { do: 'hit', name: 'Witchgleam', select: slots, line: GLEAM_WIDTH, length: 28, dmg: 12, kind: 'magic', charges: true, lightning: true, style: 'gleam', beam: true });
   });
   const cage = (at) => {
     cast(at - 7, 'Lightning Cage', 6.5, 'cage');
     for (const [x, z] of cageTiles) {
-      add(at, { do: 'hit', name: 'Lightning Cage', shape: square(x, z, 8), dmg: 75, kind: 'magic', avoidable: true, charges: true, style: 'cage', warn: 6.4, telegraph: true });
+      add(at, { do: 'hit', name: 'Lightning Cage', shape: square(x, z, 8), dmg: 75, kind: 'magic', avoidable: true, charges: true, lightning: true, style: 'cage', warn: 6.4, telegraph: true });
     }
   };
   cage(T.cage1);
@@ -262,15 +264,19 @@ function timeline(v) {
   return L;
 }
 
-// What happens when a status runs out. `room: true` hits everyone wherever they stand.
+// What happens when a status runs out. The effect is centred on whoever held it.
 const onExpire = {
-  forked: () => ({ name: 'Forked Lightning', shape: { k: 'circle', r: 5 }, dmg: 25, others: 999, kind: 'magic', style: 'star' }),
+  forked: () => ({ name: 'Forked Lightning', shape: { k: 'circle', r: 5 }, dmg: 0, others: 999, kind: 'magic', style: 'star' }),
+  // One ring of floor tiles per stack, counting the holder's own tile: 1, 3x3, 5x5, 7x7 and so on.
   condenser: (s) => {
-    if (s.count >= 4) return { name: 'an overcharged Electrical Condenser', room: true, dmg: 999, kind: 'magic', style: 'raidwide' };
-    // Rings of floor tiles around the one the player stands in: 1, 3x3 or 5x5.
-    const size = s.count === 3 ? 40 : s.count === 2 ? 24 : 8;
-    const name = s.count === 3 ? 'Spark III' : s.count === 2 ? 'Spark II' : 'Spark';
-    return { name, shape: { k: 'rect', w: size, h: size }, snap: 5, dmg: 30, others: 999, kind: 'magic', style: 'spark' };
+    const rings = Math.max(1, s.count);
+    const size = (2 * rings - 1) * 8;
+    const over = rings >= 4; // est: lethal to everyone inside
+    return {
+      name: `Spark${['', ' II', ' III'][rings - 1] ?? ''} (${rings} ${rings === 1 ? 'stack' : 'stacks'})`,
+      shape: { k: 'rect', w: size, h: size }, snap: 5, dmg: over ? 999 : 30, others: over ? 999 : 70,
+      kind: 'magic', lightning: true, style: 'spark', inflict: [LIGHTNING_DOWN], inflictOthers: [SUSTAINED],
+    };
   },
 };
 
