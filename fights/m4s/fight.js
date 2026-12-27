@@ -26,21 +26,17 @@ const square = (x, z, size) => ({ k: 'rect', x, z, w: size, h: size });
 const LANES = [-16, -8, 0, 8, 16]; // wing beams
 const CORNERS = { NW: [-15, -15], NE: [15, -15], SW: [-15, 15], SE: [15, 15] };
 
-// Lightning Cage, drawn with the safe tile to the north. X = hit. Taken from Materia Raiding's diagram.
+// Lightning Cage. X = hit. The safe edge tile is always true south.
 export const CAGE = [
-  'XX.XX',
-  '..X..',
-  '..X..',
-  'X.X.X',
   '.XXX.',
+  'X.X.X',
+  '..X..',
+  '..X..',
+  'XX.XX',
 ];
-const cageTiles = (turns) => {
-  const out = [];
-  CAGE.forEach((line, r) => [...line].forEach((c, col) => {
-    if (c === 'X') out.push(quarterTurn([(col - 2) * 8, (r - 2) * 8], turns));
-  }));
-  return out;
-};
+const cageTiles = CAGE.flatMap((line, row) => [...line].flatMap((c, col) => (c === 'X' ? [[(col - 2) * 8, (row - 2) * 8]] : [])));
+const STAR = { k: 'circle', r: 5 }; // read off Patrick's diagrams
+const GLEAM_WIDTH = 3; // est: "thin"
 
 /** Row n (0 = north) is 10y tall; `half` 0 means its upper half gets hit. */
 const hitZ = (n, half) => -15 + n * 10 + (half ? 2.5 : -2.5);
@@ -83,7 +79,6 @@ function roll(rng) {
     starRole: rng.pick(['sup', 'dps']),
     stars1: rng.pick(['spread', 'pairs']),
     cond, zapOrder: zapVolleys(cond, rng),
-    cage1: Math.floor(rng.next() * 4), cage2: Math.floor(rng.next() * 4),
     cleave2: rng.pick(['west', 'east']),
     stars2: rng.pick(['spread', 'pairs']),
     boltTarget: rng.pick(['H1', 'H2']),
@@ -216,8 +211,8 @@ function timeline(v) {
       shape: { k: 'rect', x: cleave === 'west' ? -10 : 10, z: 0, w: 20, h: 40 },
     });
     add(at + 11.1, stars === 'spread'
-      ? { do: 'hit', name: 'Eight Star', select: 'all', shape: { k: 'circle', r: 6 }, dmg: 40, kind: 'magic', charges: true, style: 'star', inflict: [MAGIC_VULN] }
-      : { do: 'hit', name: 'Four Star', select: pairTargets, shape: { k: 'circle', r: 6 }, dmg: 110, split: true, kind: 'magic', charges: true, style: 'star', inflict: [MAGIC_VULN] });
+      ? { do: 'hit', name: 'Eight Star', select: 'all', shape: STAR, dmg: 40, kind: 'magic', charges: true, style: 'star', inflict: [MAGIC_VULN] }
+      : { do: 'hit', name: 'Four Star', select: pairTargets, shape: STAR, dmg: 110, split: true, kind: 'magic', charges: true, style: 'star', inflict: [MAGIC_VULN] });
     add(at + 12, { do: 'boss', faceAggro: true, anim: 'idle' });
   }
 
@@ -242,18 +237,18 @@ function timeline(v) {
   cast(t + 6, 'Witchgleam', 3, 'conjure');
   v.zapOrder.forEach((slots, i) => {
     add(t + 9 + i * 2, { do: 'boss', anim: 'gleam' });
-    add(t + 9.3 + i * 2, { do: 'hit', name: 'Witchgleam', select: slots, only: true, dmg: 12, kind: 'magic', charges: true, style: 'gleam', beam: true, boom: false });
+    add(t + 9.3 + i * 2, { do: 'hit', name: 'Witchgleam', select: slots, line: GLEAM_WIDTH, length: 28, dmg: 12, kind: 'magic', charges: true, style: 'gleam', beam: true });
   });
-  const cage = (at, turns) => {
+  const cage = (at) => {
     cast(at - 7, 'Lightning Cage', 6.5, 'cage');
-    for (const [x, z] of cageTiles(turns)) {
+    for (const [x, z] of cageTiles) {
       add(at, { do: 'hit', name: 'Lightning Cage', shape: square(x, z, 8), dmg: 75, kind: 'magic', avoidable: true, charges: true, style: 'cage', warn: 6.4, telegraph: true });
     }
   };
-  cage(T.cage1, v.cage1);
+  cage(T.cage1);
   const longs = Object.keys(v.cond).filter((s) => v.cond[s].len === 'long');
   starsAndCleave(T.stars2, v.stars2, v.cleave2, longs);
-  cage(T.cage2 + 0.05, v.cage2);
+  cage(T.cage2 + 0.05);
 
   // ---- Wicked Bolt, then out ----------------------------------------------------------------
   t = T.bolt;
@@ -294,13 +289,10 @@ const frames = {
     const [sx, sz] = QUAD[v.safeQuad];
     return sx * sz > 0 ? [sx * r, sz * l] : [sx * l, sz * r];
   },
-  /** [east, south] from the middle of the safe half in Electrope Edge 2. */
-  half: (v, [x, z]) => [(v.cleave2 === 'west' ? 10 : -10) + x, z],
-  /** [distance out from the boss, south] on the safe half. */
-  halfOut: (v, [u, z]) => [(v.cleave2 === 'west' ? 1 : -1) * u, z],
-  /** [column -2..2, row -2..2] with the cage's safe tile as north. */
-  cage1: (v, p) => quarterTurn([p[0] * 8, p[1] * 8], v.cage1),
-  cage2: (v, p) => quarterTurn([p[0] * 8, p[1] * 8], v.cage2),
+  /** [right, back] from the boss in Electrope Edge 2, with the halfroom cleave as north. */
+  cleaveNorth: (v, p) => quarterTurn(p, v.cleave2 === 'west' ? 3 : 1),
+  /** [column -2..2, row -2..2] on the 5x5 grid. */
+  tile: (_v, [c, r]) => [c * 8, r * 8],
 };
 
 /** Per-player facts a strat may key spots on. `n` counts the zap a long debuff is about to gain. */

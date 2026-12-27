@@ -187,11 +187,10 @@ export class Sim {
     const targets = e.select ? this.select(e.select) : [null];
     const instances = targets.map((t) => {
       let shape = null;
-      if (e.line && t) shape = lineShape(this.boss.x, this.boss.z, t.x, t.z, 60, e.line);
+      if (e.line && t) shape = lineShape(this.boss.x, this.boss.z, t.x, t.z, e.length ?? 60, e.line);
       else if (e.shape) shape = t ? { ...e.shape, x: t.x, z: t.z } : e.shape;
       let victims;
-      if (e.only) victims = [t];
-      else if (!shape) victims = this.players;
+      if (!shape) victims = this.players;
       else victims = spots.filter((s) => inShape(shape, s.x, s.z)).map((s) => s.p);
       return { t, shape, victims };
     });

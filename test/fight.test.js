@@ -10,11 +10,11 @@ test('every variation gets rolled', () => {
   const seen = {};
   for (let seed = 1; seed <= 100; seed++) {
     const { vars } = pull(seed * 31, { checkpoint: 'edge2' });
-    for (const k of ['burst', 'huntRole', 'huntBait', 'dance', 'danceBait', 'safeQuad', 'stars1', 'cage1', 'cage2', 'cleave2', 'stars2']) {
+    for (const k of ['burst', 'huntRole', 'huntBait', 'dance', 'danceBait', 'safeQuad', 'stars1', 'cleave2', 'stars2']) {
       (seen[k] ||= new Set()).add(vars[k]);
     }
   }
-  for (const [k, set] of Object.entries(seen)) assert.equal(set.size, ['safeQuad', 'cage1', 'cage2'].includes(k) ? 4 : 2, k);
+  for (const [k, set] of Object.entries(seen)) assert.equal(set.size, k === 'safeQuad' ? 4 : 2, k);
 });
 
 test('zaps add up: 16 hits, 4 different players a volley', () => {
@@ -96,13 +96,31 @@ test('movement abilities', () => {
   assert.ok(Math.hypot(sim.player('M1').x - strat.lineup.M1[0], sim.player('M1').z - strat.lineup.M1[1]) <= 20.01);
 });
 
-test('the cage reads differently in every rotation and leaves the strat tiles safe', () => {
-  const turn = (g) => g.map((_, r) => g.map((_, c) => g[4 - c][r]).join(''));
-  const seen = new Set();
-  let g = CAGE;
-  for (let i = 0; i < 4; i++) { seen.add(g.join('|')); g = turn(g); }
-  assert.equal(seen.size, 4);
-  for (const [r, c] of [[0, 2], [1, 0], [1, 4], [4, 0], [4, 4]]) assert.equal(CAGE[r][c], '.');
+test('the cage leaves true south and the strat tiles safe', () => {
+  for (const [r, c] of [[4, 2], [3, 0], [3, 4], [0, 0], [0, 4]]) assert.equal(CAGE[r][c], '.');
+});
+
+const countsBeforeCage = (sim) => Object.fromEntries(sim.players.map((p) => [p.slot, p.statuses.find((s) => s.id === 'condenser').count]));
+
+test('on clock spots every counted line hits exactly one person', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const sim = new Sim({ fight, strat, seed: seed * 17 });
+    sim.start('edge2');
+    while (sim.time < T.cage1 - 6) sim.tick(DT);
+    assert.deepEqual(countsBeforeCage(sim), Object.fromEntries(sim.players.map((p) => [p.slot, sim.vars.cond[p.slot].n])));
+  }
+});
+
+test('stacking during the counted lines overcharges people and wipes the party', () => {
+  const stacked = { ...strat, steps: strat.steps.map((s) => (s.id === 'edge2clock' ? { ...s, spots: Object.fromEntries(Object.keys(s.spots).map((k) => [k, [0, 7]])) } : s)) };
+  const sim = pull(3, { checkpoint: 'edge2', strat: stacked });
+  assert.equal(new Set(sim.koLog.filter((k) => k.why.includes('overcharged')).map((k) => k.slot)).size, 8);
+});
+
+test('tanks and melees hold the square next to the boss in Electrope Edge 1', () => {
+  for (const step of strat.steps.filter((s) => s.id.startsWith('edge1'))) {
+    for (const [slot, [l, r]] of Object.entries(step.spots)) assert.equal(l < 10 && r < 10, 'TM'.includes(slot[0]), `${step.id} ${slot}`);
+  }
 });
 
 test('Witch Hunt has exactly two moments of damage, and the lines swap between them', () => {

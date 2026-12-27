@@ -4,7 +4,7 @@
 // `by` is when you need to be there (bots sprint if they would be late).
 // `spots` is keyed by slot, or by the tags listed in `key` joined with "-".
 //
-// Quadrants, facing north: R1+T1 NW, M1+H1 SW, R2+T2 NE, M2+H2 SE. Partners are the same pairs.
+// Quadrants for Witch Hunt, facing north: R1+T1 NW, M1+H1 SW, R2+T2 NE, M2+H2 SE.
 import { T, DANCE_HITS } from './fight.js';
 
 const at = (r, deg) => [r * Math.sin((deg * Math.PI) / 180), -r * Math.cos((deg * Math.PI) / 180)];
@@ -52,13 +52,13 @@ const huntSteps = [
 // Rows from north to south: ranged, tank, melee, healer.
 const lanes = { R1: [-1, 0], T1: [-1, 1], M1: [-1, 2], H1: [-1, 3], R2: [1, 0], T2: [1, 1], M2: [1, 2], H2: [1, 3] };
 
-const cageKeys = (len, moving) => ({
-  [`sup-${len}-2`]: [0, -2], [`sup-${len}-3`]: [0, -2], [`dps-${len}-2`]: [0, -2], [`dps-${len}-3`]: [0, -2],
-  [`sup-${moving}-2`]: [-2, -1], [`dps-${moving}-2`]: [2, -1],
-  [`sup-${moving}-3`]: [-2, 2], [`dps-${moving}-3`]: [2, 2],
+// Lightning Cage: the safe tile is south. Looking at the boss from it, supports explode left, DPS right.
+// Two hits go to the side tiles just ahead, three hits go to the far corners.
+const cageKeys = (safe, exploding) => ({
+  [`sup-${safe}-2`]: [0, 2], [`sup-${safe}-3`]: [0, 2], [`dps-${safe}-2`]: [0, 2], [`dps-${safe}-3`]: [0, 2],
+  [`sup-${exploding}-2`]: [-2, 1], [`dps-${exploding}-2`]: [2, 1],
+  [`sup-${exploding}-3`]: [-2, -2], [`dps-${exploding}-3`]: [2, -2],
 });
-
-const pairs2 = { 'sup-3': [4, -14], 'sup-2': [4, 14], 'dps-2': [3, 0], 'dps-3': [14, 0] };
 
 const steps = [
   { id: 'opener', at: 0, spots: lineup },
@@ -74,44 +74,53 @@ const steps = [
     id: 'cardinals', at: T.edge1 + 1,
     spots: { T1: [0, -6], T2: [6, 0], M1: [-6, 0], M2: [0, 6], H1: [-9, 0], H2: [0, 9], R1: [0, -10], R2: [10, 0] },
   },
+  // Tanks and melees always get the square next to the boss; healers and ranged take the arms.
   {
     id: 'edge1spread', at: T.stars1 + 4, by: T.stars1 + 10.4, frame: 'quad', when: { stars1: 'spread' },
     spots: {
-      T1: [1, 1], T2: [7.7, 7.7],
-      M1: [7.7, 1], H1: [14.3, 1.5], R1: [17.5, 8.3],
-      M2: [1, 7.7], H2: [1.5, 14.3], R2: [8.3, 17.5],
+      T1: [1.2, 1.2], T2: [8.8, 8.8], M1: [8.8, 1.2], M2: [1.2, 8.8],
+      H1: [15.5, 1.2], R1: [17.5, 7.8], H2: [1.2, 15.5], R2: [7.8, 17.5],
     },
   },
   {
     id: 'edge1pairs', at: T.stars1 + 4, by: T.stars1 + 10.4, frame: 'quad', when: { stars1: 'pairs' },
     spots: {
-      T1: [1.6, 2.2], R1: [2.2, 1.6], M1: [14, 3.2], H1: [14.4, 2.6],
-      T2: [8.2, 8.4], R2: [8.6, 8.0], M2: [3.2, 14], H2: [2.6, 14.4],
+      T1: [7.6, 2.4], M1: [8.2, 1.9], T2: [2.4, 7.6], M2: [1.9, 8.2],
+      H1: [15.3, 4.2], R1: [15.9, 3.7], H2: [4.2, 15.3], R2: [3.7, 15.9],
     },
   },
   { id: 'jolt', at: T.jolt - 3.8, by: T.jolt + 4.5, spots: { ...lineup, T1: [0, -7], T2: [5, 5], M1: [-4, 4] } },
 
   // Electrope Edge 2
-  { id: 'edge2wait', at: T.edge2 + 1, spots: lineup },
-  { id: 'cage1', at: T.cage1 - 6, by: T.cage1, frame: 'cage1', key: ['group', 'len', 'n'], spots: cageKeys('long', 'short') },
-  { id: 'edge2mid', at: T.cage1 + 0.3, spots: lineup },
+  // Clock spots, so every Witchgleam line hits one person and is easy to count.
   {
-    id: 'edge2spread', at: T.stars2 + 4, by: T.stars2 + 10.4, frame: 'half', when: { stars2: 'spread' },
+    id: 'edge2clock', at: T.edge2 + 1,
+    spots: { T1: [0, -9], R2: [7, -7], H2: [7.8, 0], M2: [7, 7], T2: [0, 7.5], M1: [-7, 7], H1: [-7.8, 0], R1: [-7, -7] },
+  },
+  { id: 'cage1', at: T.cage1 - 6, by: T.cage1, frame: 'tile', key: ['group', 'len', 'n'], spots: cageKeys('long', 'short') },
+  { id: 'edge2mid', at: T.cage1 + 0.3, spots: lineup },
+  // Both of these treat the halfroom cleave as north.
+  {
+    id: 'edge2spread', at: T.stars2 + 4, by: T.stars2 + 10.4, frame: 'cleaveNorth', when: { stars2: 'spread' },
     spots: {
-      R1: [-8, -13], T1: [0, -10], R2: [8, -13],
-      H1: [-6, 0], H2: [6, 0],
-      M1: [-8, 13], T2: [0, 10], M2: [8, 13],
+      M1: [-9, 1.2], T1: [0, 1.2], M2: [9, 1.2],
+      H1: [-18.4, 8], T2: [0, 10], R2: [18.4, 8],
+      H2: [-10, 16.2], R1: [10, 16.2],
     },
   },
-  { id: 'edge2pairs', at: T.stars2 + 4, by: T.stars2 + 10.4, frame: 'halfOut', when: { stars2: 'pairs' }, key: ['group', 'n'], spots: pairs2 },
-  { id: 'cage2', at: T.cage2 - 6.2, by: T.cage2, frame: 'cage2', key: ['group', 'len', 'n'], spots: cageKeys('short', 'long') },
+  {
+    // `n` already counts the hit a long debuff takes here, so each pair is one short and one long.
+    id: 'edge2pairs', at: T.stars2 + 4, by: T.stars2 + 10.4, frame: 'cleaveNorth', when: { stars2: 'pairs' }, key: ['group', 'n'],
+    spots: { 'sup-2': [-9, 1.6], 'sup-3': [0, 1.4], 'dps-2': [9.5, 1.6], 'dps-3': [0, 9.8] },
+  },
+  { id: 'cage2', at: T.cage2 - 6.2, by: T.cage2, frame: 'tile', key: ['group', 'len', 'n'], spots: cageKeys('short', 'long') },
   { id: 'bolt', at: T.cage2 + 0.6, by: T.bolt + 5, spots: Object.fromEntries(Object.keys(lineup).map((s, i) => [s, [Math.cos(i) * 1.2, 5 + Math.sin(i) * 1.2]])) },
 ];
 
 export default {
   id: 'pf',
-  name: 'Party Finder standard',
-  notes: 'R/T/M/H lines, swapped-clock dance, supports west and DPS east for Lightning Cage, main tank invulns Wicked Jolt.',
+  name: "Patrick's strat",
+  notes: 'R/T/M/H lines, swapped-clock dance, clock spots for the counted hits, supports left and DPS right for Lightning Cage, main tank invulns Wicked Jolt.',
   lineup,
   steps: steps.sort((a, b) => a.at - b.at),
   uses: [{ slot: 'T1', ability: 'invuln', at: T.jolt + 3.5 }],

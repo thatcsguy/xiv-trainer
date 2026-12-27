@@ -154,7 +154,7 @@ export class Fx {
     }
     const g = new THREE.Group();
     g.add(decal(e.shape, color, 0.6), curtain(e.shape, color, e.style === 'cleave' ? 9 : 3.6));
-    this.fadeOut(g, now, 0.7);
+    this.fadeOut(g, now, e.style === 'gleam' ? 1.2 : 0.7); // gleam lines linger so they can be counted
   }
 
   dive(e, now) {
