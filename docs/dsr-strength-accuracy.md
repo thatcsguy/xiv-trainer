@@ -4,7 +4,7 @@ Times below count from the start of the Strength of the Ward castbar.
 
 ## Sourced
 
-- **Timing** of every cast and hit: cactbot's DSR timeline, cross-checked with BossMod's cast times.
+- **Timing** of every cast and hit except Ascalon's Mercy: cactbot's DSR timeline, cross-checked with BossMod's cast times.
 - **Sizes** (BossMod's action notes): Spiral Thrust 16y wide, Lightning Storm 5y, Heavy Impact rings every 6y, Ascalon's Mercy 30° cones, Skyward Leap 24y, The Dragon's Rage 8y, Holy Shield Bash 8y wide, Holy Bladedance 16y and 90°, towers 3y, Dimensional Collapse 9y at full size.
 - **Spawn spots**: Thordinnx, a phase 2 sim built from recorded pulls. Used for the dragoons, both paladins, Ser Hermenost, the eight puddles, the six towers and Thordan's spot at the wall. Only positions were taken, no code.
 - **Rules**: three of the four lines through the middle get a dragoon; leaps go to three non-tanks; tethers and the shared hit go to the other three; tanks do not take towers; an empty tower sets off one Eternal Conviction on everyone (guides at Materia Raiding, tuufless, Icy Veins, Console Games Wiki).
@@ -17,6 +17,7 @@ Times below count from the start of the Strength of the Ward castbar.
 - T1 takes the left paladin's tether and T2 the right, crossing. About 20y is safe.
 - Towers are visible early, while the puddles are still growing.
 - The arena edge is a death wall.
+- Ascalon's Mercy snapshots between the third and fourth quake rings. The logs aim it there too, but land it after the fourth. Here the whole cast is 1.15s earlier, so the aim and the hit both fall in that gap.
 
 ## Estimated
 

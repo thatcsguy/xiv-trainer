@@ -11,7 +11,8 @@ const S = 1; // the castbar starts this long after the pull button
 export const T = {
   cast: S, vanish: S + 7.1, knights: S + 8.45, charge: S + 10.6,
   rings: [16.6, 18.5, 20.4, 22.3, 24.2].map((t) => S + t),
-  middle: S + 18.15, mercy: S + 18.7, paladins: S + 18.8, mercyLock: S + 21.7, mercyHit: S + 23.3,
+  // Ascalon's Mercy aims and lands between the third and fourth quake rings (Patrick), 1.15s ahead of the logs.
+  middle: S + 17, mercy: S + 17.55, paladins: S + 18.8, mercyLock: S + 20.55, mercyHit: S + 22.15,
   marks: S + 23.7, wall: S + 24.45, towersUp: S + 25.4, rage: S + 27, tethers: S + 28,
   leaps: S + 32.6, puddles: S + 32.7, bash: S + 33, rageHit: S + 33.1, dance: S + 35.1, towers: S + 36.4, end: S + 40,
 };
@@ -73,7 +74,7 @@ function timeline(v) {
     do: 'hit', name: 'Lightning Storm', select: 'all', shape: { k: 'circle', r: 5 }, dmg: 45, kind: 'magic', lightning: true, style: 'storm',
     inflict: [{ id: 'lightningdown', dur: 4 }], // est. duration
   });
-  add(T.middle + 1.3, { do: 'leave', ids: DRAGOONS.map(([id]) => id) });
+  add(T.rings[0] + 2.85, { do: 'leave', ids: DRAGOONS.map(([id]) => id) });
 
   // ---- Heavy Impact: five rings, each starting where the last one ended -------------------------
   const quake = bearing(7, v.guerrique);
@@ -118,7 +119,7 @@ function timeline(v) {
     });
   }
 
-  add(T.mercyHit + 0.6, { do: 'boss', hidden: true, blink: true, anim: 'idle' });
+  add(T.marks + 0.2, { do: 'boss', hidden: true, blink: true, anim: 'idle' });
   const [wx, wz] = rel([23, 0]);
   add(T.wall, { do: 'boss', x: wx, z: wz, f: facing(wx, wz), hidden: false, blink: true });
 
@@ -224,7 +225,7 @@ export default {
   bossStart: { f: Math.PI, faceAggro: false },
   checkpoints: [
     { id: 'pull', name: 'Strength of the Ward (start)', t: 0 },
-    { id: 'wall', name: 'Thordan at the wall', t: T.mercyHit + 0.1, setup: secondHalf },
+    { id: 'wall', name: 'Thordan at the wall', t: T.marks - 0.3, setup: secondHalf },
   ],
   roll, timeline, frames, tags,
 };

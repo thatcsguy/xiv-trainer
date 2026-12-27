@@ -107,6 +107,16 @@ test('an empty tower sets off one Eternal Conviction on everyone', () => {
   assert.equal(new Set(sim.koLog.map((k) => k.time)).size, 1);
 });
 
+test("Ascalon's Mercy aims and lands between the third and fourth quake rings", () => {
+  const { timeline } = ward(1);
+  const hits = (name) => timeline.filter((e) => e.do === 'hit' && e.name === name);
+  const [, , third, fourth] = hits('Heavy Impact').map((e) => e.t);
+  const [mercy] = hits("Ascalon's Mercy Concealed");
+  const bar = timeline.find((e) => e.do === 'cast' && e.name === mercy.name);
+  assert.ok(third < mercy.t && mercy.t + mercy.lock < fourth);
+  assert.ok(Math.abs(bar.t + bar.dur - mercy.t) < 1e-9, 'aimed as the castbar ends');
+});
+
 test("Ascalon's Mercy keeps its aim once the castbar ends", () => {
   const stay = withHuman(2, 'R1', (s, p) => { if (s.time > T.middle) put(p, bearing(8, s.vars.safe + 90)); });
   assert.ok(kosOf(stay, 'R1').includes("Ascalon's Mercy Concealed"));
