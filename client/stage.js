@@ -154,7 +154,7 @@ export class Stage {
     line.rotation.x = Math.PI / 2;
     line.position.y = 0.05;
     const fade = canvasTexture(64, (g, s) => { const k = g.createLinearGradient(0, 0, 0, s); k.addColorStop(0, '#000'); k.addColorStop(1, '#fff'); g.fillStyle = k; g.fillRect(0, 0, s, s); });
-    const veil = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2.4, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0x4f8dff, transparent: true, opacity: 0.35, alphaMap: fade, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const veil = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2.4, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0x4f8dff, transparent: true, opacity: 0.35, alphaMap: fade, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     veil.position.y = 1.2;
     this.set.add(top, slab, wall, line, veil);
 
@@ -174,7 +174,7 @@ export class Stage {
       m.compose(new THREE.Vector3(Math.sin(b) * 65.4, 32, Math.cos(b) * 65.4), q.setFromAxisAngle(up, b), one);
       arch.setMatrixAt(i, m);
       if (i % 3) continue;
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry(9, 44), new THREE.MeshBasicMaterial({ color: [0x3f6bd0, 0x8a4fc0, 0xc08a3a][(i / 3) % 3], transparent: true, opacity: 0.4, side: THREE.DoubleSide, fog: false }));
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(9, 44), new THREE.MeshBasicMaterial({ color: [0x3f6bd0, 0x8a4fc0, 0xc08a3a][(i / 3) % 3], transparent: true, opacity: 0.4, side: THREE.DoubleSide, forceSinglePass: true, fog: false }));
       glass.position.set(Math.sin(b) * 74, 12, Math.cos(b) * 74);
       glass.rotation.y = b;
       this.set.add(glass);

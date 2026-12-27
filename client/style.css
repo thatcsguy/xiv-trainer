@@ -32,6 +32,7 @@ body.editing .panel.picked { outline: 2px solid var(--accent); }
 body.editing .panel::before { content: attr(data-panel); position: absolute; left: 0; top: 0; z-index: 3; padding: 1px 7px; background: var(--accent); color: #241703; font-size: 11px; font-weight: 700; white-space: nowrap; }
 #layoutbar { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 9px; padding: 12px 16px; max-width: 94vw; background: #161026; border: 1px solid var(--accent); border-radius: 8px; }
 #lscale { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+#view.turning { cursor: none; }
 button:disabled { opacity: .4; cursor: default; }
 
 /* Party list, in the game's arrangement: number, job tile, name over HP and MP, effects to the right */

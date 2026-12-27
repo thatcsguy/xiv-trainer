@@ -27,7 +27,7 @@ Defaults below. Everything except the sticks and mouse camera can be rebound und
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
 | Move (legacy, relative to camera) | WASD | Left stick |
-| Turn camera | Drag with either mouse button, or left and right arrows | Right stick |
+| Turn camera (cursor hides while held) | Drag with either mouse button, or left and right arrows | Right stick |
 | Run forward | Hold both mouse buttons | |
 | Zoom | Wheel, PgUp / PgDn | D-pad up / down |
 | Jump | Space | A / Cross |

@@ -31,6 +31,8 @@ Add the fight and its strat to `fights/index.js`.
 | `expire` | `id`: end a status now, so it resolves together with other hits |
 | `end` | finish the section |
 
+If a new effect in `client/fx.js` uses a kind of material that is not there yet, add a sample to `warm()`, or the game will hitch the first time it appears.
+
 Leave out plain raidwides. If there is nothing to solve, it only costs practice time. `npm test` checks this.
 
 Let failures play out as they would in the game: resolve the real AoE and let the damage and debuffs follow, rather than scripting a wipe. People learn the fight by seeing what went wrong.

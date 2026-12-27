@@ -10,7 +10,7 @@ export const BOSS_HEIGHT = 7.6;
 /** Target circle. The gap at the back and the arrow at the front show which way they face. */
 function targetRing(r) {
   const g = new THREE.Group();
-  const mat = new THREE.MeshBasicMaterial({ color: 0xff6a5c, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff6a5c, transparent: true, opacity: 0.75, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
   const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.15, r, 72, 1, Math.PI * 0.75, Math.PI * 1.5), mat);
   const tip = new THREE.Mesh(new THREE.CircleGeometry(0.5, 3), mat);
   ring.rotation.x = tip.rotation.x = -Math.PI / 2;
@@ -26,7 +26,7 @@ export class Boss {
     this.root = new THREE.Group();
     scene.add(this.root);
     this.root.add(targetRing(5));
-    this.wing = 0;
+    this.wing = 1; // open at first, so their shader is built while loading
     this.current = null;
   }
 

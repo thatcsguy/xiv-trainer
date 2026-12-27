@@ -44,7 +44,7 @@ const cubes = Object.fromEntries(SLOTS.map((s) => {
 
 const marker = new THREE.Group();
 {
-  const mat = new THREE.MeshBasicMaterial({ color: 0xf2c063, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ color: 0xf2c063, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), mat);
   ring.rotation.x = -Math.PI / 2;
   const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 4), mat);
@@ -217,6 +217,7 @@ function connect() {
       $('checkpoint').replaceChildren(...m.fight.checkpoints.map((c) => new Option(c.name, c.id)));
       if (m.fight.checkpoints.some((c) => c.id === was)) $('checkpoint').value = was;
       fx.clear();
+      fx.warm();
       m.fx.forEach((f) => fx.start(f));
     } else if (m.t === 'joined') {
       mySlot = m.slot;
@@ -455,7 +456,7 @@ $('slot').onchange = () => { settings.slot = $('slot').value; save(); send({ t: 
 $('name').onchange = () => { settings.name = $('name').value.trim(); save(); send({ t: 'join', slot: mySlot ?? settings.slot, name: settings.name }); };
 for (const k of ['hints', 'spot', 'bloom', 'inverty']) {
   $(k).checked = settings[k];
-  $(k).onchange = () => { settings[k] = $(k).checked; stage.useBloom = settings.bloom; save(); };
+  $(k).onchange = () => { settings[k] = $(k).checked; stage.useBloom = settings.bloom; if (k === 'bloom') fx.warm(); save(); };
 }
 stage.useBloom = settings.bloom;
 $('sens').value = settings.sens;

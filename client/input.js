@@ -45,6 +45,7 @@ const DEADZONE = 0.18;
 
 export class Input {
   constructor(canvas, saved, onAction) {
+    this.canvas = canvas;
     this.onAction = onAction;
     this.held = new Set();
     this.look = { yaw: 0, pitch: 0, zoom: 0 };
@@ -78,7 +79,7 @@ export class Input {
       if (this.capture && this.capture.slot !== 'pad' && isModCode(e.code) && e.code !== 'MetaLeft') { this.finishCapture(e.code); return; }
       this.held.delete(e.code);
     }, true);
-    addEventListener('blur', () => { this.held.clear(); this.buttons = 0; });
+    addEventListener('blur', () => { this.held.clear(); this.setButtons(0); });
 
     // Left and right belong to the camera; the rest can be bound.
     addEventListener('mousedown', (e) => {
@@ -97,22 +98,33 @@ export class Input {
     canvas.addEventListener('pointerdown', (e) => {
       canvas.focus();
       canvas.setPointerCapture(e.pointerId);
-      this.buttons = e.buttons;
+      this.setButtons(e.buttons, e.pointerType === 'mouse');
       this.setPad(false);
     });
     canvas.addEventListener('pointermove', (e) => {
       this.pointer = { x: e.clientX, y: e.clientY };
-      this.buttons = e.buttons;
+      if (e.buttons !== this.buttons) this.setButtons(e.buttons);
       if (e.buttons & 3) {
         this.look.yaw -= e.movementX * 0.005;
         this.look.pitch += e.movementY * 0.004;
       }
     });
-    const up = (e) => { this.buttons = e.buttons; };
+    const up = (e) => this.setButtons(e.buttons);
+    // A quick click can be over before the browser grants the lock.
+    document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && !(this.buttons & 3)) document.exitPointerLock(); });
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.look.zoom += Math.sign(e.deltaY); }, { passive: false });
+  }
+
+  /** While left or right is held the cursor is hidden and stays put, so it comes back where it was. */
+  setButtons(buttons, lock = false) {
+    this.buttons = buttons;
+    const turning = !!(buttons & 3);
+    this.canvas.classList.toggle('turning', turning);
+    if (turning && lock) this.canvas.requestPointerLock?.()?.catch?.(() => { /* refused: the cursor is still hidden */ });
+    else if (!turning && document.pointerLockElement) document.exitPointerLock();
   }
 
   withMods(e, code) {

@@ -13,7 +13,8 @@ const ARENA_HALF = 20;
 const NEAR = '#ff6fc4';
 const FAR = '#4fb4ff';
 
-const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+// Two-pass drawing of double-sided materials looks the same here and makes three.js look the shader up again every frame.
+const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
 
 const fadeUp = (() => {
   const c = document.createElement('canvas');
@@ -146,6 +147,29 @@ export class Fx {
     this.live = new Set();
   }
 
+  /**
+   * Draw one of every kind of material, out of sight, for a few frames. The browser then builds the shaders
+   * while loading instead of in the middle of a pull. These are kept for good: three.js throws a shader away
+   * when the last material using it goes, and the next hit would have to build it again.
+   */
+  warm() {
+    if (!this.samples) {
+      const dot = { k: 'circle', x: 0, z: 0, r: 0.1 };
+      const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+      this.samples = new THREE.Group();
+      this.samples.add(
+        decal(dot, 0, 0), curtain(dot, 0, 0.1), rubble({ ...dot, r: 1 }), glyph(() => {}, 4, 4), new THREE.Mesh(box, ELECTROPE),
+        new THREE.Mesh(box, new THREE.MeshBasicMaterial()), new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial()),
+        new THREE.Mesh(box, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })),
+      );
+      this.samples.traverse((o) => { o.frustumCulled = false; });
+      this.samples.position.y = -30;
+      this.scene.add(this.samples);
+    }
+    this.samples.visible = true;
+    this.warmFrames = 3;
+  }
+
   clear() { for (const o of [...this.live]) this.drop(o); }
 
   drop(o) {
@@ -166,6 +190,7 @@ export class Fx {
   }
 
   tick(now) {
+    if (this.warmFrames && !--this.warmFrames) this.samples.visible = false;
     for (const o of [...this.live]) {
       if (now >= o.end || now < o.at - 1) { this.drop(o); continue; }
       const t = Math.max(0, now - o.at);
