@@ -5,6 +5,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Sim } from './sim.js';
+import { preview } from './preview.js';
 import { FIGHTS } from '../fights/index.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -37,6 +38,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 const sim = new Sim({ ...(FIGHTS.find((f) => f.fight.id === process.env.FIGHT) ?? FIGHTS[0]), seed: Number(process.env.SEED) || Date.now() });
+const previews = new Map(FIGHTS.map((f) => [f.fight.id, preview(f)]));
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 const clients = new Map(); // socket -> { slot }
 
@@ -89,6 +91,7 @@ function welcome(ws) {
     fight: { id: fight.id, name: fight.name, boss: fight.boss, model: fight.model, arena: fight.arena, checkpoints: fight.checkpoints.map(({ id, name, t }) => ({ id, name, t })) },
     strat: { name: strat.name, notes: strat.notes, waymarks: strat.waymarks || {} },
     fx: [...sim.fx.values()],
+    preview: previews.get(fight.id),
     kos: sim.koLog,
   });
 }

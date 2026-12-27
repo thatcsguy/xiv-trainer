@@ -87,6 +87,7 @@ const KNIGHTS = {
   paladin: { pieces: ['knightcape', 'sword', 'shield'], scale: 2.7, plate: 0xb9c3da, trim: 0xe8cf8a, cloth: 0x1f6a5e },
 };
 const OPTIONAL = ['king', 'knightcape', 'knighthelm', 'greatsword', 'sword', 'spear', 'axe', 'shield'];
+export const loadKnights = () => (knightFile ||= new GLTFLoader().loadAsync('/assets/knights.glb'));
 const QUICK = new Set(['swing', 'dash', 'slam', 'land']);
 let knightFile;
 
@@ -102,7 +103,7 @@ export class Knight {
   }
 
   async load() {
-    const gltf = await (knightFile ||= new GLTFLoader().loadAsync('/assets/knights.glb'));
+    const gltf = await loadKnights();
     const body = cloneRig(gltf.scene);
     body.scale.setScalar(this.look.scale);
     for (const n of OPTIONAL) body.getObjectByName(n).visible = this.look.pieces.includes(n);

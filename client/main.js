@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SLOTS, ABILITIES, STATUSES, RUN_SPEED, runSpeed } from '/shared/party.js';
 import { Stage } from '/stage.js';
-import { Boss, Knight, Member } from '/actors.js';
+import { Boss, Knight, Member, loadKnights } from '/actors.js';
 import { Fx, condenserCube, tetherLine } from '/fx.js';
 import { Input, ACTIONS } from '/input.js';
 import { Layout } from '/layout.js';
@@ -20,6 +20,7 @@ const save = () => { try { localStorage.setItem('xiv-trainer', JSON.stringify(se
 const stage = new Stage($('view'));
 let boss = null; // the current fight's main enemy, picked by setFight
 let bossModel = '';
+let bossReady = null; // settles once its model has loaded
 const foes = new Map(); // every other enemy on the field, by id
 const ties = new Map(); // tethers, by id
 const members = Object.fromEntries(SLOTS.map((s) => [s.id, new Member(stage.scene, s)]));
@@ -205,10 +206,8 @@ function connect() {
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.t === 's') {
-      state = m;
-      stateAt = performance.now();
-      for (const e of m.ev) onEvent[e.e]?.(e);
-      onSnapshot();
+      if (rehearsal) { rehearsal.live = m; rehearsal.fx.push(...m.ev.filter((e) => e.e === 'fx')); return; }
+      show(m);
     } else if (m.t === 'welcome') {
       setFight(m);
       $('stratnotes').textContent = `Bots play "${m.strat.name}": ${m.strat.notes}`;
@@ -218,7 +217,7 @@ function connect() {
       if (m.fight.checkpoints.some((c) => c.id === was)) $('checkpoint').value = was;
       fx.clear();
       fx.warm();
-      m.fx.forEach((f) => fx.start(f));
+      if (rehearsed.has(m.fight.id)) { rehearsal = null; $('cover').hidden = true; m.fx.forEach((f) => fx.start(f)); } else rehearse(m);
     } else if (m.t === 'joined') {
       mySlot = m.slot;
       buildParty();
@@ -236,6 +235,48 @@ function connect() {
   };
 }
 
+/** Draw one snapshot from the server. */
+function show(m) {
+  state = m;
+  stateAt = performance.now();
+  for (const e of m.ev) onEvent[e.e]?.(e);
+  onSnapshot();
+}
+
+const rehearsed = new Set(); // fights this tab has already been through
+let rehearsal = null; // while one runs: { live, fx } keeps what the server sends meanwhile
+const nextFrame = () => new Promise(requestAnimationFrame);
+
+/**
+ * Play the first appearance of everything in a fight behind the loading cover. Graphics drivers finish their work on
+ * a shader, texture or panel when it is first really drawn, so this draws the real things, in view.
+ */
+async function rehearse({ fight, preview, fx: running }) {
+  const run = rehearsal = { live: null, fx: [...running] };
+  $('cover').textContent = `Loading ${fight.name}`;
+  $('cover').hidden = false;
+  await Promise.all([bossReady, loadKnights().catch(modelFailed)]);
+  try {
+    for (const shot of preview) {
+      // Tells grow and fade in, so show them as if they had been out for a moment.
+      const ev = shot.ev.map((e) => (e.e === 'fx' ? { ...e, at: shot.time - 0.6, end: Math.max(e.end, shot.time + 1) } : e));
+      if (rehearsal !== run) return;
+      show({ ...shot, ev });
+      for (let i = 0; i < 3; i++) await nextFrame();
+    }
+    stage.settle();
+    for (let i = 0; i < 6; i++) await nextFrame();
+  } catch (e) { console.error(e); }
+  if (rehearsal !== run) return;
+  rehearsal = null;
+  rehearsed.add(fight.id);
+  onEvent.reset();
+  me.epoch = -1; // take our place from the server again
+  if (run.live) show({ ...run.live, ev: [] });
+  for (const f of run.fx) if (f.end > fightClock()) fx.start(f);
+  $('cover').hidden = true;
+}
+
 function setFight({ fights, fight }) {
   $('bossname').textContent = fight.boss;
   $('fight').replaceChildren(...fights.map((f) => new Option(f.name, f.id)));
@@ -245,7 +286,7 @@ function setFight({ fights, fight }) {
   bossModel = fight.model;
   boss?.dispose();
   boss = fight.model === 'wicked-thunder' ? new Boss(stage.scene) : new Knight(stage.scene, fight.model);
-  boss.load().catch(modelFailed);
+  bossReady = boss.load().catch(modelFailed);
 }
 
 function modelFailed(e) { console.error(e); banner('An enemy model failed to load'); }
@@ -374,6 +415,7 @@ const layout = new Layout(settings.layout, (l) => { settings.layout = l; save();
 
 const input = new Input($('view'), settings.binds, (a) => {
   if (a === 'inputmode') { buildHotbar(); return; }
+  if (rehearsal) return;
   if (document.querySelector('dialog[open]')) {
     if (a === 'pull' && $('result').open) pull();
     return;
@@ -519,7 +561,7 @@ function frame(nowMs) {
   if (!state) { stage.render(); return; }
 
   const now = performance.now();
-  if (mySlot) {
+  if (mySlot && !rehearsal) {
     moveMe(dt);
     if (now - sentAt > 30) { sentAt = now; send({ t: 'pos', x: me.x, z: me.z, y: me.y, f: me.f, epoch: me.epoch }); }
   }
@@ -553,6 +595,7 @@ function frame(nowMs) {
     cam.focus.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist,
   );
   stage.camera.lookAt(cam.focus);
+  if (rehearsal) { stage.camera.position.set(0, 48, 40); stage.camera.lookAt(0, 0, 0); } // everything in view
   stage.camera.updateMatrixWorld();
   for (const s of SLOTS) { const q = members[s.id].pos; placeLabel(plates[s.id].el, q.x, q.y + 2.2, q.z); }
   marker.children[1].position.y = 3 + Math.sin(now / 250) * 0.2;

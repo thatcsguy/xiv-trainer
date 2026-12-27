@@ -270,6 +270,12 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Wait for the graphics card to finish everything asked of it so far. */
+  settle() {
+    const gl = this.renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  }
+
   render() {
     if (this.useBloom) this.composer.render();
     else this.renderer.render(this.scene, this.camera);

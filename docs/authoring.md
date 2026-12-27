@@ -33,6 +33,8 @@ Add the fight and its strat to `fights/index.js`.
 
 If a new effect in `client/fx.js` uses a kind of material that is not there yet, add a sample to `warm()`, or the game will hitch the first time it appears.
 
+The first time a browser opens a fight, it plays the first appearance of everything in it behind the loading cover, so graphics drivers finish their one-off work before the pull. `server/preview.js` picks those moments from two sample pulls, so new fights get this for free.
+
 Leave out plain raidwides. If there is nothing to solve, it only costs practice time. `npm test` checks this.
 
 Let failures play out as they would in the game: resolve the real AoE and let the damage and debuffs follow, rather than scripting a wipe. People learn the fight by seeing what went wrong.
