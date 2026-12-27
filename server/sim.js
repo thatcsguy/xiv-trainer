@@ -84,8 +84,7 @@ export class Sim {
     this.timeline = this.fight.timeline(this.vars).sort((a, b) => a.t - b.t);
     this.addHints();
     this.cursor = this.timeline.findIndex((e) => e.t >= cp.t);
-    this.time = cp.t - 4;
-    this.countdownTo = cp.t;
+    this.time = cp.t;
     if (cp.setup) for (const entry of cp.setup) this.run(entry);
     for (const p of this.players) p.react = 0.2 + rng.next() * 0.35;
     this.phase = 'running';
@@ -148,6 +147,10 @@ export class Sim {
       case 'fx': this.addFx(e); break;
       case 'status':
         for (const p of this.select(e.select)) this.applyStatus(p, e.id, e.dur, { ...e.data });
+        break;
+      case 'expire':
+        for (const p of this.players) for (const s of p.statuses) if (s.id === e.id) s.end = this.time;
+        this.expireStatuses();
         break;
       case 'hit': this.resolveHit(e); break;
       case 'end': this.finish(); break;
@@ -299,7 +302,7 @@ export class Sim {
   moveBots(dt) {
     for (const p of this.players) {
       if (p.human) continue;
-      const live = this.phase === 'running' && this.time >= this.countdownTo;
+      const live = this.phase === 'running';
       const goal = live ? botTarget(this, p) : { pos: this.strat.lineup[p.slot] };
       if (live) botAbilities(this, p, goal);
       const d = dist(goal.pos[0], goal.pos[1], p.x, p.z);
@@ -380,7 +383,7 @@ export class Sim {
 
   snapshot() {
     return {
-      time: +this.time.toFixed(3), phase: this.phase, countdownTo: this.countdownTo, grid: this.grid, aggro: this.aggro,
+      time: +this.time.toFixed(3), phase: this.phase, grid: this.grid, aggro: this.aggro,
       boss: this.boss,
       players: this.players.map((p) => ({
         slot: p.slot, name: p.name, human: p.human, x: +p.x.toFixed(3), z: +p.z.toFixed(3), y: +(p.y || 0).toFixed(2),

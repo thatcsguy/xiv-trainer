@@ -21,11 +21,14 @@ A fight exports:
 | `grid` | `n`: tiles per side |
 | `status` | `select`, `id`, `dur`, `data` |
 | `hit` | see below |
+| `expire` | `id`: end a status now, so it resolves together with other hits |
 | `end` | finish the section |
+
+Leave out plain raidwides. If there is nothing to solve, it only costs practice time. `npm test` checks this.
 
 A `hit` snapshots positions at the instant it fires.
 
-- `shape` with no `select` is a fixed AoE. With `select`, a copy lands on each selected player. With neither, it is a raidwide.
+- `shape` with no `select` is a fixed AoE. With `select`, a copy lands on each selected player. With neither, it hits everyone, and needs `inflict` to be worth including.
 - `select`: `'all'`, `'sup'`, `'dps'`, `'aggro'`, a list of slots, `{ closest: n }`, `{ farthest: n }`, `{ status: id }`.
 - `dmg` out of 100 HP, `others` for damage to people who are not the target, `split: true` to share it.
 - `kind`: `'phys'` or `'magic'`, tripled by the matching vulnerability. `pierce` ignores invulnerability.
@@ -37,7 +40,7 @@ A `hit` snapshots positions at the instant it fires.
 `lineup` is where everyone stands by default. `steps` is a sorted list:
 
 ```js
-{ id: 'hunt', at: 38.4, by: 43.2, when: { huntRole: 'dps', huntBait: 'closest' }, frame: 'arena', spots: { T1: [-4.8, -4.8], ... } }
+{ id: 'hunt2', at: 21, by: 26.5, when: { huntRole: 'dps', huntBait: 'closest' }, frame: 'hunt2', spots: { T1: [-1, -3.4], ... } }
 ```
 
 Bots use the latest step whose `at` has passed and whose `when` matches the pull. Set `at` after the tell appears, so bots do not know things early. `spots` is keyed by slot, or by the tags in `key` joined with `-`, such as `sup-short-3`. `uses` lists abilities to press at a time.

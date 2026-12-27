@@ -34,16 +34,19 @@ const danceSteps = DANCE_HITS.flatMap((hit, i) => {
   ];
 });
 
-// Witch Hunt: whoever was not just hit takes the baits; partners swap in and out within their quadrant.
-const near = { T1: [-4.8, -4.8], R1: [-4.8, -4.8], T2: [4.8, -4.8], R2: [4.8, -4.8], M1: [-4.8, 4.8], H1: [-4.8, 4.8], M2: [4.8, 4.8], H2: [4.8, 4.8] };
-const far = Object.fromEntries(Object.entries(near).map(([s, [x, z]]) => [s, [x * 2.75, z * 2.75]]));
-const SUP = ['T1', 'T2', 'H1', 'H2'];
-const nearFar = (nearGroup) => Object.fromEntries(Object.keys(near).map((s) =>
-  [s, (SUP.includes(s) === (nearGroup === 'sup') ? near : far)[s]]));
+// Second Witch Hunt hit: everyone stays in their row, lined up on whichever part is now safe.
+// Whoever was not just hit takes the baits, so partners (R/T and M/H) swap inner and outer rows.
+const NEAR = 3.4;
+const FAR = 15;
+const side = { R1: -1, T1: -1, M1: -1, H1: -1, R2: 1, T2: 1, M2: 1, H2: 1 };
+const north = { R1: -1, T1: -1, R2: -1, T2: -1, M1: 1, H1: 1, M2: 1, H2: 1 };
+const isSup = (s) => 'TH'.includes(s[0]);
+const nearFar = (nearGroup) => Object.fromEntries(Object.keys(side).map((s) =>
+  [s, [side[s], north[s] * (isSup(s) === (nearGroup === 'sup') ? NEAR : FAR)]]));
 const huntSteps = [
   ['sup', 'closest', 'dps'], ['sup', 'farthest', 'sup'], ['dps', 'closest', 'sup'], ['dps', 'farthest', 'dps'],
 ].map(([huntRole, huntBait, nearGroup]) => ({
-  id: 'hunt', at: T.hunt + 8.4, by: T.hunt + 13.2, when: { huntRole, huntBait }, spots: nearFar(nearGroup),
+  id: 'hunt2', at: T.hunt1 + 1.5, by: T.hunt2, frame: 'hunt2', when: { huntRole, huntBait }, spots: nearFar(nearGroup),
 }));
 
 // Rows from north to south: ranged, tank, melee, healer.
@@ -60,8 +63,9 @@ const pairs2 = { 'sup-3': [4, -14], 'sup-2': [4, 14], 'dps-2': [3, 0], 'dps-3': 
 const steps = [
   { id: 'opener', at: 0, spots: lineup },
   { id: 'flight1', at: T.flight + 4.2, by: T.flight + 9, frame: 'flight1', spots: lanes },
-  { id: 'flight2', at: T.hunt + 1, by: T.hunt + 6.5, frame: 'flight2', spots: lanes },
+  { id: 'hunt1', at: T.hunt + 1, by: T.hunt1, frame: 'hunt1', spots: lanes },
   ...huntSteps,
+  { id: 'dancewait', at: T.narrow - 0.6, spots: lineup },
   ...danceSteps,
   { id: 'regroup', at: DANCE_HITS[3] + 0.3, spots: lineup },
 
@@ -85,7 +89,7 @@ const steps = [
       T2: [8.2, 8.4], R2: [8.6, 8.0], M2: [3.2, 14], H2: [2.6, 14.4],
     },
   },
-  { id: 'jolt', at: 114.2, by: 122.5, spots: { ...lineup, T1: [0, -7], T2: [5, 5], M1: [-4, 4] } },
+  { id: 'jolt', at: T.jolt - 3.8, by: T.jolt + 4.5, spots: { ...lineup, T1: [0, -7], T2: [5, 5], M1: [-4, 4] } },
 
   // Electrope Edge 2
   { id: 'edge2wait', at: T.edge2 + 1, spots: lineup },
@@ -110,5 +114,5 @@ export default {
   notes: 'R/T/M/H lines, swapped-clock dance, supports west and DPS east for Lightning Cage, main tank invulns Wicked Jolt.',
   lineup,
   steps: steps.sort((a, b) => a.at - b.at),
-  uses: [{ slot: 'T1', ability: 'invuln', at: 121.5 }],
+  uses: [{ slot: 'T1', ability: 'invuln', at: T.jolt + 3.5 }],
 };

@@ -51,11 +51,11 @@ test('main tank without invuln dies to the second Wicked Jolt', () => {
 test('provoke between the two Jolts works as a tank swap', () => {
   const s = {
     ...strat,
-    uses: [{ slot: 'T2', ability: 'provoke', at: 124 }],
-    steps: [...strat.steps, { id: 'swap', at: 118, by: 124, spots: { ...strat.lineup, T1: [0, -7], T2: [7, 0], M1: [-4, 4], M2: [-2, 4], R2: [-6, 1] } },
-      { id: 'back', at: 130, spots: strat.lineup }].sort((a, b) => a.at - b.at),
+    uses: [{ slot: 'T2', ability: 'provoke', at: T.jolt + 6 }],
+    steps: [...strat.steps, { id: 'swap', at: T.jolt, by: T.jolt + 6, spots: { ...strat.lineup, T1: [0, -7], T2: [7, 0], M1: [-4, 4], M2: [-2, 4], R2: [-6, 1] } },
+      { id: 'back', at: T.jolt + 12, spots: strat.lineup }].sort((a, b) => a.at - b.at),
   };
-  assert.deepEqual(pull(9, { checkpoint: 'edge1', strat: s }).koLog.filter((k) => k.time < 130), []);
+  assert.deepEqual(pull(9, { checkpoint: 'edge1', strat: s }).koLog.filter((k) => k.time < T.jolt + 12), []);
 });
 
 test('walking off the platform is a KO', () => {
@@ -103,4 +103,28 @@ test('the cage reads differently in every rotation and leaves the strat tiles sa
   for (let i = 0; i < 4; i++) { seen.add(g.join('|')); g = turn(g); }
   assert.equal(seen.size, 4);
   for (const [r, c] of [[0, 2], [1, 0], [1, 4], [4, 0], [4, 4]]) assert.equal(CAGE[r][c], '.');
+});
+
+test('Witch Hunt has exactly two moments of damage, and the lines swap between them', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const { vars, timeline } = pull(seed * 13);
+    const hits = timeline.filter((e) => e.do === 'hit' && e.t > T.hunt && e.t < T.narrow);
+    assert.deepEqual([...new Set(hits.map((e) => e.t))], [T.hunt1, T.hunt2]);
+    const lines = (t) => hits.filter((e) => e.t === t && e.name === 'Burst').map((e) => e.shape.x);
+    const inner = [-8, 0, 8];
+    const outer = [-16, 16];
+    assert.deepEqual(lines(T.hunt1), vars.burst === 'inner' ? inner : outer);
+    assert.deepEqual(lines(T.hunt2), vars.burst === 'inner' ? outer : inner);
+  }
+});
+
+test('no plain raidwides: every hit needs a position, a target or a debuff', () => {
+  const { timeline } = pull(1);
+  for (const e of timeline.filter((x) => x.do === 'hit')) assert.ok(e.shape || e.select || e.line || e.inflict, `${e.name} at ${e.t}`);
+});
+
+test('a pull starts straight away', () => {
+  const sim = new Sim({ fight, strat, seed: 1 });
+  sim.start();
+  assert.equal(sim.time, 0);
 });

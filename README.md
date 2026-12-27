@@ -19,18 +19,23 @@ To let others on your network join, start it with `HOST=0.0.0.0` (PowerShell: `$
 
 ## Controls
 
+Defaults below. Everything except the sticks and mouse camera can be rebound under Settings > Keybinds, with two keyboard or mouse bindings and one controller binding each. Shift, Ctrl, Alt, LT and RT combinations work.
+
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
 | Move (legacy, relative to camera) | WASD | Left stick |
-| Turn camera | Drag with either mouse button | Right stick |
+| Turn camera | Drag with either mouse button, or left and right arrows | Right stick |
 | Run forward | Hold both mouse buttons | |
-| Zoom | Wheel | D-pad up / down |
+| Zoom | Wheel, PgUp / PgDn | D-pad up / down |
 | Jump | Space | A / Cross |
-| Abilities | 1 to 5 | X, B, Y, RB, RT |
-| Next target | Tab, or click the party list | LB / L1 |
-| Pull / reset | Enter / Backspace | Start / Select |
+| Action bar | 1 to 5 | X, B, Y, RB, RT |
+| Target party member | F1 to F8, Tab for next, or click the party list | LB / L1 |
+| Pull / reset | Enter / Backspace | Menu / View |
 | Show hidden hitboxes | H | |
 | Show my spot in the strat | G | |
+| Edit screen layout | L | |
+
+In layout mode, drag any panel, scroll over it to resize, and use the arrow keys to nudge. The action bar can be one row, two rows or a column. Keybinds and layout are saved in your browser.
 
 A KO is announced with its cause, and the player stays in as a ghost: they can keep moving, still get targeted, and still count for stacks. The list of KOs comes up at the end.
 

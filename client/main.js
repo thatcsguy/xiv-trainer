@@ -3,14 +3,16 @@ import { SLOTS, ABILITIES, STATUSES, RUN_SPEED } from '/shared/party.js';
 import { Stage } from '/stage.js';
 import { Boss, Member } from '/actors.js';
 import { Fx, condenserCube } from '/fx.js';
-import { Input, KEY_HELP, PAD_GLYPHS } from '/input.js';
+import { Input, ACTIONS } from '/input.js';
+import { Layout } from '/layout.js';
+import { statusIcon, actionIcon, roleIcon } from '/icons.js';
 
 const $ = (id) => document.getElementById(id);
 const label = (slot) => SLOTS.find((s) => s.id === slot)?.label ?? slot;
 const clockText = (t) => `${t < 0 ? '-' : ''}${Math.floor(Math.abs(t) / 60)}:${String(Math.floor(Math.abs(t) % 60)).padStart(2, '0')}`;
 
 // ---- settings -------------------------------------------------------------------------------
-const settings = { slot: 'R1', name: '', hints: false, spot: false, bloom: true, sens: 1, inverty: false };
+const settings = { slot: 'R1', name: '', hints: false, spot: false, bloom: true, sens: 1, inverty: false, binds: null, layout: null };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('xiv-trainer') || '{}')); } catch { /* start from defaults */ }
 const save = () => { try { localStorage.setItem('xiv-trainer', JSON.stringify(settings)); } catch { /* private mode */ } };
 
@@ -60,15 +62,60 @@ for (const s of SLOTS) {
   $('labels').append(plate);
   plates[s.id] = { el: plate, down: plate.querySelector('.down'), name: plate.querySelector('small') };
 
-  const row = document.createElement('div');
-  row.className = `member ${s.role}`;
-  row.innerHTML = `<b>${s.label}</b><span class="who"></span><span class="hp"><i></i></span><span class="buffs"></span>`;
-  row.addEventListener('click', () => setTarget(s.id));
-  $('party').append(row);
-  rows[s.id] = { el: row, who: row.querySelector('.who'), hp: row.querySelector('i'), buffs: row.querySelector('.buffs') };
-
   $('slot').add(new Option(`${s.label} (${s.kit.slice(2).map((k) => ABILITIES[k].name).join(', ')})`, s.id));
 }
+
+const HP_MAX = { tank: 294816, healer: 183275, dps: 187942 };
+
+/** You first, then tanks, healers and DPS, as the game sorts it. */
+const partyOrder = () => [...SLOTS].sort((a, b) => (b.id === mySlot) - (a.id === mySlot));
+
+function buildParty() {
+  $('party').replaceChildren(...partyOrder().map((s, i) => {
+    const el = document.createElement('div');
+    el.className = `member ${s.role}`;
+    el.innerHTML = `<span class="num">${i + 1}</span><span class="job">${roleIcon(s)}<span class="enmity" hidden>A</span></span>
+      <span><span class="who"><span>${s.label}</span><small></small><span class="kotag" hidden>KO</span></span>
+      <span class="bars"><span><span class="bar hp"><i></i></span><span class="val hpval"></span></span><span><span class="bar mp"><i style="width:100%"></i></span><span class="val">10000</span></span></span></span>
+      <span class="effects"></span>`;
+    el.addEventListener('click', () => setTarget(s.id));
+    const q = (c) => el.querySelector(c);
+    rows[s.id] = { el, name: q('small'), ko: q('.kotag'), hp: q('.hp i'), hpval: q('.hpval'), enmity: q('.enmity'), effects: q('.effects'), icons: new Map() };
+    return el;
+  }));
+}
+
+/** Keep one icon per effect and only touch its timer, so nothing flickers and hovering works. */
+function drawEffects(box, icons, statuses) {
+  for (const [id, it] of icons) if (!statuses.some((s) => s.id === id)) { it.el.remove(); icons.delete(id); }
+  for (const s of statuses) {
+    let it = icons.get(s.id);
+    if (!it) {
+      const el = document.createElement('span');
+      el.className = 'effect';
+      el.dataset.status = s.id;
+      el.innerHTML = `${statusIcon(s.id, STATUSES[s.id].good)}<b></b>`;
+      box.append(el);
+      it = { el, time: el.querySelector('b') };
+      icons.set(s.id, it);
+    }
+    setText(it.time, String(Math.max(0, Math.ceil(s.left))));
+  }
+}
+
+const tip = document.createElement('div');
+tip.id = 'tip';
+tip.hidden = true;
+document.body.append(tip);
+addEventListener('pointermove', (e) => {
+  const hit = e.target.closest?.('[data-status], [data-action]');
+  const def = hit && (hit.dataset.status ? STATUSES[hit.dataset.status] : ABILITIES[hit.dataset.action]);
+  tip.hidden = !def || layout.editing;
+  if (tip.hidden) return;
+  if (tip.dataset.for !== def.name) { tip.dataset.for = def.name; tip.innerHTML = `<b>${def.name}</b>${def.desc}`; }
+  tip.style.left = `${Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)}px`;
+  tip.style.top = `${e.clientY + 18 + tip.offsetHeight > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 18}px`;
+});
 
 function setTarget(slot) {
   target = slot === mySlot ? null : slot;
@@ -80,21 +127,15 @@ function setTarget(slot) {
 
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
-function buffHtml(statuses, long) {
-  return statuses.map((s) => {
-    const def = STATUSES[s.id];
-    return `<span class="buff ${def.good ? 'good' : ''} ${s.id}" title="${def.name}">${long ? def.name : def.glyph} ${Math.ceil(s.left)}</span>`;
-  }).join('');
-}
-
 let hotbar = [];
 function buildHotbar() {
   const kit = SLOTS.find((s) => s.id === mySlot)?.kit ?? [];
   $('hotbar').replaceChildren(...kit.map((id, i) => {
     const b = document.createElement('button');
     b.className = 'slot';
-    b.title = `${ABILITIES[id].name}: ${ABILITIES[id].desc}`;
-    b.innerHTML = `<span class="key">${input.usingPad ? PAD_GLYPHS[i] : i + 1}</span>${ABILITIES[id].glyph}<span class="ch"></span><span class="cd" hidden></span>`;
+    b.dataset.action = id;
+    b.setAttribute('aria-label', ABILITIES[id].name);
+    b.innerHTML = `<span class="key">${input.hint(`slot${i}`)}</span>${actionIcon(id)}<span class="ch"></span><span class="cd" hidden></span>`;
     b.addEventListener('click', () => { useAbility(i); $('view').focus(); });
     return b;
   }));
@@ -174,6 +215,7 @@ function connect() {
       m.fx.forEach((f) => fx.start(f));
     } else if (m.t === 'joined') {
       mySlot = m.slot;
+      buildParty();
       setTarget(null);
       buildHotbar();
       for (const s of SLOTS) {
@@ -198,10 +240,12 @@ function onSnapshot() {
 
     const row = rows[p.slot];
     row.el.classList.toggle('ko', p.ko);
+    row.ko.hidden = !p.ko;
     row.hp.style.width = `${p.hp}%`;
-    setText(row.who, p.ko ? 'KO' : p.human ? p.name || 'Player' : 'Bot');
-    const html = buffHtml(p.statuses, false);
-    if (row.html !== html) { row.html = html; row.buffs.innerHTML = html; }
+    setText(row.hpval, String(Math.round((HP_MAX[SLOTS.find((s) => s.id === p.slot).role] * p.hp) / 100)));
+    setText(row.name, p.human ? p.name || (p.slot === mySlot ? 'You' : 'Player') : '');
+    row.enmity.hidden = p.slot !== state.aggro;
+    drawEffects(row.effects, row.icons, p.statuses);
     setText(plates[p.slot].name, p.human ? p.name || '' : '');
     plates[p.slot].down.hidden = !p.ko;
 
@@ -212,10 +256,10 @@ function onSnapshot() {
   $('cast').classList.toggle('on', !!state.boss.cast);
   if (state.boss.cast) setText($('castname'), state.boss.cast.name);
   setText($('clock'), clockText(live || state.phase === 'done' ? Math.max(0, state.time) : 0));
-  setText($('count'), live && state.time < state.countdownTo ? String(Math.ceil(state.countdownTo - state.time)) : '');
   stage.setGrid(state.grid);
 }
 
+const myIcons = new Map();
 function onMySnapshot(p) {
   if (p.epoch !== me.epoch) {
     // The server moved us (dash, Rescue, reset). Glide the model there; the hitbox is there already.
@@ -225,8 +269,7 @@ function onMySnapshot(p) {
     me.x = p.x; me.z = p.z; me.epoch = p.epoch;
   }
   me.sprint = p.statuses.some((s) => s.id === 'sprint');
-  const html = buffHtml(p.statuses, true);
-  if (me.html !== html) { me.html = html; $('mystatus').innerHTML = html; }
+  drawEffects($('mystatus'), myIcons, p.statuses);
   marker.visible = settings.spot && !!p.spot;
   if (p.spot) { marker.position.x = p.spot[0]; marker.position.z = p.spot[1]; }
   for (const h of hotbar) {
@@ -264,24 +307,78 @@ const pull = () => { send({ t: 'start', from: $('checkpoint').value }); $('view'
 const reset = () => { send({ t: 'reset' }); $('view').focus(); };
 function toggle(key) { settings[key] = !settings[key]; $(key).checked = settings[key]; save(); }
 
-const input = new Input($('view'), (a) => {
+const layout = new Layout(settings.layout, (l) => { settings.layout = l; save(); });
+
+const input = new Input($('view'), settings.binds, (a) => {
+  if (a === 'inputmode') { buildHotbar(); return; }
   if (document.querySelector('dialog[open]')) {
     if (a === 'pull' && $('result').open) pull();
     return;
   }
-  if (a.startsWith('ability')) useAbility(Number(a.slice(7)));
+  if (a === 'layout') { layout.edit(!layout.editing); return; }
+  if (layout.editing) return;
+  if (a.startsWith('slot')) useAbility(Number(a.slice(4)));
+  else if (a.startsWith('party')) setTarget(partyOrder()[Number(a.slice(5)) - 1].id);
   else if (a === 'jump') { if (me.y === 0) me.vy = 6.2; }
   else if (a === 'target') {
-    const others = SLOTS.filter((s) => s.id !== mySlot);
+    const others = partyOrder().filter((s) => s.id !== mySlot);
     setTarget(others[(others.findIndex((s) => s.id === target) + 1) % others.length].id);
   } else if (a === 'pull') { if (state?.phase !== 'running') pull(); }
   else if (a === 'reset') reset();
   else if (a === 'hints') { toggle('hints'); banner(`Hidden hitboxes ${settings.hints ? 'shown' : 'hidden'}`); }
   else if (a === 'spot') { toggle('spot'); banner(`Strat spot ${settings.spot ? 'shown' : 'hidden'}`); }
-  else if (a === 'inputmode') buildHotbar();
 });
 
-function openSettings() { input.keys.clear(); if (!$('settings').open) $('settings').showModal(); }
+function saveBinds() { settings.binds = structuredClone(input.binds); save(); buildHotbar(); buildBinds(); }
+
+function buildBinds() {
+  const at = $('bindlist').scrollTop;
+  const out = [];
+  let group = '';
+  const make = (cls, ...kids) => { const d = document.createElement('div'); d.className = cls; d.append(...kids); return d; };
+  for (const a of ACTIONS) {
+    if (a.group !== group) {
+      group = a.group;
+      const h = document.createElement('h3');
+      h.textContent = group;
+      out.push(h);
+      if (out.length === 1) out.push(make('bindrow head', '', ...['Key 1', 'Key 2', 'Controller'].map((t) => { const s = document.createElement('span'); s.textContent = t; return s; })));
+    }
+    out.push(make('bindrow', a.label, ...[0, 1, 'pad'].map((slot) => {
+      const b = document.createElement('button');
+      const token = slot === 'pad' ? input.binds[a.id].pad : input.binds[a.id].keys[slot];
+      b.textContent = input.name(token) || '\u2013';
+      b.setAttribute('aria-label', `${a.label}, ${slot === 'pad' ? 'controller' : `key ${slot + 1}`}: ${input.name(token) || 'none'}`);
+      b.onclick = () => {
+        if (input.capture) return;
+        b.classList.add('listening');
+        b.textContent = 'Press...';
+        $('bindmsg').textContent = '';
+        input.startCapture(a.id, slot, (taken) => {
+          saveBinds();
+          if (taken) $('bindmsg').textContent = `That was bound to "${taken}", which is now unbound.`;
+        });
+      };
+      b.oncontextmenu = (e) => { e.preventDefault(); if (!input.capture) { input.bind(a.id, slot, null); saveBinds(); } };
+      return b;
+    })));
+  }
+  $('bindlist').replaceChildren(...out);
+  $('bindlist').scrollTop = at;
+}
+
+function showTab(name) {
+  document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  document.querySelectorAll('[data-page]').forEach((p) => { p.hidden = p.dataset.page !== name; });
+}
+document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+showTab('general');
+$('resetbinds').onclick = () => { input.resetBinds(); saveBinds(); };
+$('editlayout').onclick = () => { $('settings').close(); layout.edit(true); };
+$('settings').addEventListener('cancel', (e) => { if (input.capture) e.preventDefault(); });
+$('settings').addEventListener('close', () => { if (input.capture) input.finishCapture(null); });
+
+function openSettings() { input.held.clear(); if (!$('settings').open) $('settings').showModal(); }
 $('pull').onclick = pull;
 $('reset').onclick = reset;
 $('menu').onclick = openSettings;
@@ -300,11 +397,10 @@ for (const k of ['hints', 'spot', 'bloom', 'inverty']) {
 stage.useBloom = settings.bloom;
 $('sens').value = settings.sens;
 $('sens').oninput = () => { settings.sens = Number($('sens').value); save(); };
-$('keys').innerHTML = `<tr><th>Action</th><th>Keyboard and mouse</th><th>Controller</th></tr>${KEY_HELP.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}`;
 
 // ---- frame ----------------------------------------------------------------------------------
 function moveMe(dt) {
-  const { fwd, right } = document.querySelector('dialog[open]') ? { fwd: 0, right: 0 } : input.move();
+  const { fwd, right } = layout.editing || document.querySelector('dialog[open]') ? { fwd: 0, right: 0 } : input.move();
   const mag = Math.hypot(fwd, right);
   if (mag > 0.01) {
     const s = Math.sin(cam.yaw);
@@ -351,7 +447,7 @@ function frame(nowMs) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, Math.max(0, (nowMs - last) / 1000));
   last = nowMs;
-  input.pollPad(dt);
+  input.poll(dt);
   const look = input.takeLook();
   cam.yaw += look.yaw * settings.sens;
   cam.pitch = Math.min(1.5, Math.max(0.06, cam.pitch + look.pitch * settings.sens * (settings.inverty ? -1 : 1)));
@@ -393,7 +489,9 @@ function frame(nowMs) {
   stage.render();
 }
 
+buildParty();
 buildHotbar();
+buildBinds();
 connect();
 boss.load().catch((e) => { console.error(e); banner('The boss model failed to load'); });
 requestAnimationFrame(frame);

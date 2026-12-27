@@ -20,7 +20,7 @@
   <div id="bossname"></div>
   <div id="cast"><span id="castname"></span><i id="castfill"></i></div>
 </section>
-<div id="count" aria-live="polite"></div>
+<div id="layoutbar" hidden></div>
 <div id="banner" aria-live="polite"></div>
 
 <section id="controls">
@@ -36,16 +36,28 @@
 <section id="hotbar" aria-label="Abilities"></section>
 
 <dialog id="settings">
-  <h2>Settings</h2>
-  <label class="row"><span>Your slot</span><select id="slot"></select></label>
-  <label class="row"><span>Your name</span><input id="name" maxlength="24" autocomplete="off" placeholder="optional"></label>
-  <label class="row"><span>Show hidden hitboxes <kbd>H</kbd></span><input id="hints" type="checkbox"></label>
-  <label class="row"><span>Show my strat spot <kbd>G</kbd></span><input id="spot" type="checkbox"></label>
-  <label class="row"><span>Glow effects</span><input id="bloom" type="checkbox"></label>
-  <label class="row"><span>Camera speed</span><input id="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
-  <label class="row"><span>Invert camera Y</span><input id="inverty" type="checkbox"></label>
-  <p id="stratnotes"></p>
-  <table id="keys"></table>
+  <nav id="tabs" role="tablist">
+    <button role="tab" data-tab="general">General</button>
+    <button role="tab" data-tab="keys">Keybinds</button>
+  </nav>
+  <div data-page="general">
+    <label class="row"><span>Your slot</span><select id="slot"></select></label>
+    <label class="row"><span>Your name</span><input id="name" maxlength="24" autocomplete="off" placeholder="optional"></label>
+    <label class="row"><span>Show hidden hitboxes</span><input id="hints" type="checkbox"></label>
+    <label class="row"><span>Show my strat spot</span><input id="spot" type="checkbox"></label>
+    <label class="row"><span>Glow effects</span><input id="bloom" type="checkbox"></label>
+    <label class="row"><span>Camera speed</span><input id="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+    <label class="row"><span>Invert camera Y</span><input id="inverty" type="checkbox"></label>
+    <div class="row"><span>Move or resize the party list, action bar and other panels</span><button id="editlayout">Edit layout</button></div>
+    <p id="stratnotes"></p>
+  </div>
+  <div data-page="keys" hidden>
+    <p class="note">Click a box, then press a key, mouse button or controller button. Shift, Ctrl and Alt combinations work, and so do LT or RT combinations on a controller. Esc cancels, right-click clears.</p>
+    <p id="bindmsg" aria-live="polite"></p>
+    <div id="bindlist"></div>
+    <p class="note">Drag with either mouse button to turn the camera, hold both to run forward, and scroll to zoom. On a controller the left stick moves and the right stick turns the camera.</p>
+    <button id="resetbinds">Restore default keybinds</button>
+  </div>
   <button id="close" class="primary">Close</button>
 </dialog>
 

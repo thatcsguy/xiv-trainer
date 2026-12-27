@@ -12,10 +12,12 @@ const MAGIC_VULN = { id: 'magvuln', dur: 5 };
 
 // Section start times, also used by the strat.
 export const T = {
-  flight: 18, hunt: 30, narrow: 47, zeus2: 72, edge1: 84, edge2: 131, condenser: 135,
-  cage1: 157, stars1: 101, stars2: 158, cage2: 177, bolt: 181, end: 194,
+  flight: 1, hunt: 13, hunt1: 19.5, hunt2: 26.5, narrow: 30,
+  edge1: 55, stars1: 72, jolt: 89,
+  edge2: 102, condenser: 106, cage1: 128, stars2: 129, cage2: 148,
+  bolt: 152, end: 165,
 };
-export const DANCE_HITS = [57.5, 61, 64.5, 68]; // est: 3.5s apart
+export const DANCE_HITS = [40.5, 44, 47.5, 51]; // est: 3.5s apart
 
 const lane = (x, w) => ({ k: 'rect', x, z: 0, w, h: 2 * HALF });
 const row = (z, h) => ({ k: 'rect', x: 0, z, w: 2 * HALF, h });
@@ -108,16 +110,10 @@ function timeline(v) {
     add(t, { do: 'cast', name, dur });
     if (anim) add(t, { do: 'boss', anim });
   };
-  const zeus = (t) => {
-    cast(t, 'Wrath of Zeus', 5, 'raidwide');
-    add(t + 5, { do: 'hit', name: 'Wrath of Zeus', dmg: 55, kind: 'magic', style: 'raidwide' });
-  };
   const batteries = (t, dur, side, halves) => halves.forEach((h, n) =>
     add(t, { do: 'fx', fx: 'battery', dur, x: side * 23, z: hitZ(n, h), dir: -side }));
   const electray = (t, halves) => halves.forEach((h, n) =>
     add(t, { do: 'hit', name: 'Electray', shape: row(hitZ(n, h), 5), dmg: 65, kind: 'magic', avoidable: true, style: 'electray' }));
-
-  zeus(5);
 
   // ---- Bewitching Flight --------------------------------------------------------------------
   let t = T.flight;
@@ -129,7 +125,7 @@ function timeline(v) {
   for (const x of LANES) {
     add(t + 9, { do: 'hit', name: 'Bewitching Flight', shape: lane(x, 5), dmg: 65, kind: 'magic', avoidable: true, style: 'flight' });
     const glows = (Math.abs(x) <= 8) === (v.burst === 'inner');
-    add(t + 9, { do: 'fx', fx: 'ember', dur: T.hunt + 6.5 - (t + 9), x, hotAfter: glows ? 4 : null });
+    add(t + 9, { do: 'fx', fx: 'ember', dur: (glows ? T.hunt1 : T.hunt2) - (t + 9), x, hotAfter: (glows ? T.hunt : T.hunt1 + 0.8) - (t + 9) });
   }
   electray(t + 9, v.rows1);
 
@@ -141,21 +137,25 @@ function timeline(v) {
   add(t + 0.5, { do: 'fx', fx: 'battery', dur: 6, x: 0, z: -23, dir: 0, north: true });
   electray(t + 6.5, v.rows2);
   add(t + 6.5, { do: 'hit', name: 'Electray', shape: lane(0, 5), dmg: 65, kind: 'magic', avoidable: true, style: 'electray' });
-  for (const x of LANES) {
-    if ((Math.abs(x) <= 8) !== (v.burst === 'inner')) continue;
-    add(t + 6.5, { do: 'hit', name: 'Burst', shape: lane(x, 16), dmg: 65, kind: 'magic', avoidable: true, style: 'flight' });
-  }
-  add(t + 6.5, {
+  const burst = (at, inner) => LANES.filter((x) => (Math.abs(x) <= 8) === inner).forEach((x) =>
+    add(at, { do: 'hit', name: 'Burst', shape: lane(x, 16), dmg: 65, kind: 'magic', avoidable: true, style: 'flight' }));
+
+  // First moment: one set of lines, the batteries and the role circles all land together.
+  burst(T.hunt1, v.burst === 'inner');
+  add(T.hunt1, {
     do: 'hit', name: 'Electrifying Witch Hunt', select: v.huntRole, shape: { k: 'circle', r: 6 }, dive: true,
-    dmg: 35, kind: 'phys', style: 'dive', inflict: [PHYS_VULN, { id: 'forked', dur: 7 }],
+    dmg: 35, kind: 'phys', style: 'dive', inflict: [PHYS_VULN, { id: 'forked', dur: T.hunt2 - T.hunt1 }],
   });
-  // Witch Hunt
-  add(t + 8, { do: 'fx', fx: 'diamonds', dur: 5.2, seq: [v.huntBait] });
-  cast(t + 8, 'Witch Hunt', 5, 'hunt');
-  add(t + 13.2, {
+
+  // Second moment: the other lines, Forked Lightning and the baited dives all land together.
+  add(T.hunt1 + 1.2, { do: 'fx', fx: 'diamonds', dur: T.hunt2 - T.hunt1 - 1.2, seq: [v.huntBait] });
+  cast(T.hunt1 + 1.2, 'Witch Hunt', T.hunt2 - T.hunt1 - 1.4, 'hunt');
+  burst(T.hunt2, v.burst !== 'inner');
+  add(T.hunt2, {
     do: 'hit', name: 'Witch Hunt', select: { [v.huntBait]: 4 }, shape: { k: 'circle', r: 6 }, dive: true,
     dmg: 35, kind: 'phys', pierce: true, style: 'dive', inflict: [PHYS_VULN],
   });
+  add(T.hunt2, { do: 'expire', id: 'forked' });
 
   // ---- Narrowing / Widening Witch Hunt ------------------------------------------------------
   t = T.narrow;
@@ -177,8 +177,7 @@ function timeline(v) {
     });
     add(at + 0.1, { do: 'boss', anim: i === 3 ? 'idle' : (donut ? 'widening' : 'narrowing') });
   });
-  add(T.zeus2 - 2, { do: 'boss', wings: false });
-  zeus(T.zeus2);
+  add(DANCE_HITS[3] + 1.5, { do: 'boss', wings: false });
 
   // ---- Electrope Edge 1 ---------------------------------------------------------------------
   t = T.edge1;
@@ -223,7 +222,7 @@ function timeline(v) {
   }
 
   // ---- Wicked Jolt --------------------------------------------------------------------------
-  t = 118;
+  t = T.jolt;
   cast(t, 'Wicked Jolt', 5, 'jolt');
   add(t + 1, { do: 'fx', fx: 'busterline', dur: 7.2 });
   for (const at of [t + 5, t + 8]) {
@@ -286,8 +285,10 @@ const frames = {
   arena: (_v, p) => p,
   /** [column -1 or 1, row 0-3 from north]: the safe squares while the wing beams go off. */
   flight1: (v, [c, r]) => [c * 4, safeBands(v.rows1)[r]],
-  /** The same for the second set: middle or outside depending on which embers glow. */
-  flight2: (v, [c, r]) => [c * (v.burst === 'inner' ? 18.2 : 5.5), safeBands(v.rows2)[r]],
+  /** The same for the first Witch Hunt hit: middle or outside depending on which embers glow. */
+  hunt1: (v, [c, r]) => [c * (v.burst === 'inner' ? 18.2 : 5.5), safeBands(v.rows2)[r]],
+  /** [column -1 or 1, south] for the second Witch Hunt hit, in whichever part the first lines hit. */
+  hunt2: (v, [c, z]) => [c * (v.burst === 'inner' ? 6.5 : 18.2), z],
   /** [left, right] along the two arms of the safe quadrant, facing the boss from its corner. */
   quad: (v, [l, r]) => {
     const [sx, sz] = QUAD[v.safeQuad];
@@ -314,8 +315,7 @@ export default {
   boss: 'Wicked Thunder',
   arena: { half: HALF, grid: 4 },
   checkpoints: [
-    { id: 'pull', name: 'From the pull', t: 0 },
-    { id: 'flight', name: 'Bewitching Flight', t: T.flight },
+    { id: 'pull', name: 'Bewitching Flight (start)', t: 0 },
     { id: 'narrow', name: 'Narrowing / Widening', t: T.narrow, setup: [{ do: 'boss', wings: true }] },
     { id: 'edge1', name: 'Electrope Edge 1', t: T.edge1 },
     { id: 'edge2', name: 'Electrope Edge 2', t: T.edge2 },

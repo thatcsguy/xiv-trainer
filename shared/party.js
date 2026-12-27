@@ -5,18 +5,18 @@ export const RUN_SPEED = 6; // yalms per second, same as the game
 export const ROLE_COLORS = { tank: '#4f8dff', healer: '#4fd36a', dps: '#ff5a5a' };
 
 export const ABILITIES = {
-  sprint:   { name: 'Sprint', glyph: 'SPR', cd: 60, type: 'status', status: 'sprint', dur: 10, desc: 'Move 30% faster for 10s.' },
-  kbimmune: { name: "Arm's Length / Surecast", glyph: 'KB', cd: 120, type: 'status', status: 'kbimmune', dur: 6, desc: 'Immune to knockbacks for 6s.' },
-  invuln:   { name: 'Invulnerability', glyph: 'INV', cd: 420, type: 'status', status: 'invuln', dur: 10, desc: 'Take no damage for 10s. Witch Hunt goes through it.' },
-  provoke:  { name: 'Provoke', glyph: 'PRV', cd: 30, type: 'provoke', desc: 'Take top enmity.' },
-  gapclose: { name: 'Gap closer', glyph: 'GAP', cd: 30, charges: 2, type: 'toBoss', range: 20, desc: 'Dash to the boss.' },
-  rescue:   { name: 'Rescue', glyph: 'RES', cd: 120, type: 'rescue', range: 30, desc: 'Pull your targeted party member to you.' },
-  shift:    { name: 'Aetherial Shift', glyph: 'SHF', cd: 60, type: 'dash', range: 15, desc: 'Dash 15y the way you are facing.' },
-  icarus:   { name: 'Icarus', glyph: 'ICA', cd: 45, type: 'toTarget', range: 25, desc: 'Dash to your target.' },
-  shukuchi: { name: 'Shukuchi', glyph: 'SHU', cd: 60, charges: 2, type: 'ground', range: 20, desc: 'Teleport to your cursor (20y).' },
-  elusive:  { name: 'Elusive Jump', glyph: 'ELU', cd: 30, type: 'dash', range: -15, desc: 'Leap 15y backwards.' },
-  enavant:  { name: 'En Avant', glyph: 'ENA', cd: 30, charges: 3, type: 'dash', range: 10, desc: 'Dash 10y the way you are facing.' },
-  aetherial:{ name: 'Aetherial Manipulation', glyph: 'AET', cd: 10, type: 'toTarget', range: 25, partyOnly: true, desc: 'Dash to your targeted party member.' },
+  sprint:   { name: 'Sprint', cd: 60, type: 'status', status: 'sprint', dur: 10, desc: 'Move 30% faster for 10s.' },
+  kbimmune: { name: "Arm's Length / Surecast", cd: 120, type: 'status', status: 'kbimmune', dur: 6, desc: 'Immune to knockbacks for 6s.' },
+  invuln:   { name: 'Invulnerability', cd: 420, type: 'status', status: 'invuln', dur: 10, desc: 'Take no damage for 10s. Witch Hunt goes through it.' },
+  provoke:  { name: 'Provoke', cd: 30, type: 'provoke', desc: 'Take top enmity.' },
+  gapclose: { name: 'Gap closer', cd: 30, charges: 2, type: 'toBoss', range: 20, desc: 'Dash to the boss.' },
+  rescue:   { name: 'Rescue', cd: 120, type: 'rescue', range: 30, desc: 'Pull your targeted party member to you.' },
+  shift:    { name: 'Aetherial Shift', cd: 60, type: 'dash', range: 15, desc: 'Dash 15y the way you are facing.' },
+  icarus:   { name: 'Icarus', cd: 45, type: 'toTarget', range: 25, desc: 'Dash to your target.' },
+  shukuchi: { name: 'Shukuchi', cd: 60, charges: 2, type: 'ground', range: 20, desc: 'Teleport to your cursor (20y).' },
+  elusive:  { name: 'Elusive Jump', cd: 30, type: 'dash', range: -15, desc: 'Leap 15y backwards.' },
+  enavant:  { name: 'En Avant', cd: 30, charges: 3, type: 'dash', range: 10, desc: 'Dash 10y the way you are facing.' },
+  aetherial:{ name: 'Aetherial Manipulation', cd: 10, type: 'toTarget', range: 25, partyOnly: true, desc: 'Dash to your targeted party member.' },
 };
 
 const COMMON = ['sprint', 'kbimmune'];
@@ -33,12 +33,12 @@ export const SLOTS = [
 ];
 
 export const STATUSES = {
-  sprint:   { name: 'Sprint', glyph: 'SPR', good: true },
-  kbimmune: { name: 'Knockback immunity', glyph: 'KB', good: true },
-  invuln:   { name: 'Invulnerable', glyph: 'INV', good: true },
-  physvuln: { name: 'Physical Vulnerability Up', glyph: 'PHY' },
-  magvuln:  { name: 'Magic Vulnerability Up', glyph: 'MAG' },
-  forked:   { name: 'Forked Lightning', glyph: 'FRK' },
-  condenser:{ name: 'Electrical Condenser', glyph: 'CON' },
-  damagedown:{ name: 'Damage Down', glyph: 'DD' },
+  sprint:   { name: 'Sprint', good: true, desc: 'Movement speed is increased.' },
+  kbimmune: { name: 'Knockback immunity', good: true, desc: 'Most knockback and draw-in effects are nullified.' },
+  invuln:   { name: 'Invulnerable', good: true, desc: 'Impervious to most attacks.' },
+  physvuln: { name: 'Physical Vulnerability Up', desc: 'Physical damage taken is increased.' },
+  magvuln:  { name: 'Magic Vulnerability Up', desc: 'Magic damage taken is increased.' },
+  forked:   { name: 'Forked Lightning', desc: 'Lightning will strike the area around you when this effect expires.' },
+  condenser:{ name: 'Electrical Condenser', desc: 'Stored lightning is released when this effect expires. The more hits taken, the larger the blast.' },
+  damagedown:{ name: 'Damage Down', desc: 'Damage dealt is reduced.' },
 };
