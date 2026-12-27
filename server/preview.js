@@ -6,7 +6,7 @@ const DT = 1 / 30;
 const DRAWN = new Set(['fx', 'boom', 'dive', 'beam', 'blink', 'ko']);
 
 /** What makes an event look different from others of its kind. */
-const look = (e) => [e.e, e.fx, e.style, e.shape?.k ?? e.shape, e.shape?.tiles, e.drop, e.small].join();
+const look = (e) => [e.e, e.fx, e.style, e.shape?.k ?? e.shape, e.shape?.tiles, e.seq?.length, e.drop, e.small].join();
 
 /** Names for everything on screen in this snapshot that could need drawing in a new way. */
 function* sights(s) {
@@ -20,6 +20,8 @@ function* sights(s) {
   if (s.tethers.length) yield 'tether';
   for (const p of s.players) {
     if (p.ko) yield 'ko';
+    // Near full or empty, the end of the HP bar meets its rounded corner, which the browser paints another way.
+    if (p.hp > 95 || p.hp < 5) yield `hp ${p.hp}`;
     for (const { id } of p.statuses) yield `status ${id}`;
   }
 }

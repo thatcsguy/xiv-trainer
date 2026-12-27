@@ -89,18 +89,25 @@ function bolt(from, to, color, radius = 0.09) {
   return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0), 36, radius, 5), additive(color, 1));
 }
 
-function glyph(draw, w = 256, h = 128) {
+const glyphs = new Map();
+/** An icon that floats in the world. Its picture is drawn and uploaded once, then shared by every sprite with that name. */
+function glyph(name, draw, w = 256, h = 128) {
+  if (!glyphs.has(name)) glyphs.set(name, picture(draw, w, h));
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: glyphs.get(name), transparent: true, depthTest: false, depthWrite: false }));
+}
+
+function picture(draw, w, h) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false }));
+  return t;
 }
 
 /** Three overlapping pink diamonds: closest players. Three spread, linked blue diamonds: farthest players. */
 function diamonds(kind) {
-  return glyph((g, w, h) => {
+  return glyph(kind, (g, w, h) => {
     const near = kind === 'closest';
     const color = near ? NEAR : FAR;
     g.shadowColor = color; g.shadowBlur = 12; g.strokeStyle = color;
@@ -158,7 +165,7 @@ export class Fx {
       const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
       this.samples = new THREE.Group();
       this.samples.add(
-        decal(dot, 0, 0), curtain(dot, 0, 0.1), rubble({ ...dot, r: 1 }), glyph(() => {}, 4, 4), new THREE.Mesh(box, ELECTROPE),
+        decal(dot, 0, 0), curtain(dot, 0, 0.1), rubble({ ...dot, r: 1 }), diamonds('closest'), diamonds('farthest'), new THREE.Mesh(box, ELECTROPE),
         new THREE.Mesh(box, new THREE.MeshBasicMaterial()), new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial()),
         new THREE.Mesh(box, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })),
       );
@@ -177,7 +184,7 @@ export class Fx {
     this.scene.remove(o.obj);
     o.obj.traverse((m) => {
       m.geometry?.dispose();
-      if (m.material && m.material !== ELECTROPE) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
+      if (m.material && m.material !== ELECTROPE) m.material.dispose();
     });
   }
 
@@ -408,7 +415,7 @@ export class Fx {
 
   /** The blue marker over someone a dragoon is about to land on. */
   fx_leapmark(f) {
-    const s = glyph((g, w) => {
+    const s = glyph('leapmark', (g, w) => {
       const c = w / 2;
       g.translate(c, c);
       g.shadowColor = '#2f8cff'; g.shadowBlur = 14;
