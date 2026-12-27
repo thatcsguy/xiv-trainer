@@ -39,6 +39,13 @@ export function lineShape(ax, az, bx, bz, length, w) {
   };
 }
 
+/** Centre of the floor tile a point is in, on an n by n grid covering an arena of the given half width. */
+export function tileCentre(x, z, half, n) {
+  const size = (2 * half) / n;
+  const snap = (p) => (Math.min(n - 1, Math.max(0, Math.floor((p + half) / size))) + 0.5) * size - half;
+  return [snap(x), snap(z)];
+}
+
 /** Rotate a point clockwise (seen from above) by quarter turns. */
 export function quarterTurn([x, z], turns) {
   let p = [x, z];

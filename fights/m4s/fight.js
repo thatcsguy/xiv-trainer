@@ -267,9 +267,10 @@ const onExpire = {
   forked: () => ({ name: 'Forked Lightning', shape: { k: 'circle', r: 5 }, dmg: 25, others: 999, kind: 'magic', style: 'star' }),
   condenser: (s) => {
     if (s.count >= 4) return { name: 'an overcharged Electrical Condenser', room: true, dmg: 999, kind: 'magic', style: 'raidwide' };
+    // Rings of floor tiles around the one the player stands in: 1, 3x3 or 5x5.
     const size = s.count === 3 ? 40 : s.count === 2 ? 24 : 8;
     const name = s.count === 3 ? 'Spark III' : s.count === 2 ? 'Spark II' : 'Spark';
-    return { name, shape: { k: 'rect', w: size, h: size }, dmg: 30, others: 999, kind: 'magic', style: 'spark' };
+    return { name, shape: { k: 'rect', w: size, h: size }, snap: 5, dmg: 30, others: 999, kind: 'magic', style: 'spark' };
   },
 };
 

@@ -1,7 +1,7 @@
 // The fight engine. It knows nothing about any particular encounter: a fight is a list of timed
 // entries (see docs/authoring.md) and a strat is a list of timed positions. Both are plain data by
 // the time they reach this file.
-import { inShape, lineShape, dist } from '../shared/geometry.js';
+import { inShape, lineShape, tileCentre, dist } from '../shared/geometry.js';
 import { SLOTS, ABILITIES, RUN_SPEED } from '../shared/party.js';
 import { botTarget, botAbilities, stepsFor } from './bots.js';
 
@@ -188,7 +188,10 @@ export class Sim {
     const instances = targets.map((t) => {
       let shape = null;
       if (e.line && t) shape = lineShape(this.boss.x, this.boss.z, t.x, t.z, e.length ?? 60, e.line);
-      else if (e.shape) shape = t ? { ...e.shape, x: t.x, z: t.z } : e.shape;
+      else if (e.shape && t) {
+        const [x, z] = e.snap ? tileCentre(t.x, t.z, this.fight.arena.half, e.snap) : [t.x, t.z];
+        shape = { ...e.shape, x, z };
+      } else if (e.shape) shape = e.shape;
       let victims;
       if (!shape) victims = this.players;
       else victims = spots.filter((s) => inShape(shape, s.x, s.z)).map((s) => s.p);

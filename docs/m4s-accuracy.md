@@ -13,7 +13,7 @@ From written guides (Materia Raiding, Console Games Wiki, tuufless/DN strat, kit
 
 Left out on purpose: Wrath of Zeus and any other plain raidwide, so times do not match a real pull's clock.
 
-From Patrick, overriding the guides: the counted hits in Electrope Edge 2 are thin line AoEs that hit anyone in the way, and the Lightning Cage safe tile is always true south.
+From Patrick, overriding the guides: Condenser explosions cover the player's floor tile and the rings of tiles around it, wherever in the tile they stand; the counted hits in Electrope Edge 2 are thin line AoEs that hit anyone in the way, and the Lightning Cage safe tile is always true south.
 
 Estimated, and worth checking against a real pull:
 

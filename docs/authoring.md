@@ -29,6 +29,7 @@ Leave out plain raidwides. If there is nothing to solve, it only costs practice 
 A `hit` snapshots positions at the instant it fires.
 
 - `shape` with no `select` is a fixed AoE. With `select`, a copy lands on each selected player. With neither, it hits everyone, and needs `inflict` to be worth including.
+- `snap`: `n` centres a targeted `shape` on the floor tile the player stands in, on an n by n grid.
 - `select`: `'all'`, `'sup'`, `'dps'`, `'aggro'`, a list of slots, `{ closest: n }`, `{ farthest: n }`, `{ status: id }`.
 - `dmg` out of 100 HP, `others` for damage to people who are not the target, `split: true` to share it.
 - `kind`: `'phys'` or `'magic'`, tripled by the matching vulnerability. `pierce` ignores invulnerability.

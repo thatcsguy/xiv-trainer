@@ -151,3 +151,19 @@ test('waymarks are the four letters, centred on the edge of the point-blank circ
   assert.deepEqual(Object.keys(strat.waymarks), ['A', 'B', 'C', 'D']);
   for (const [x, z] of Object.values(strat.waymarks)) assert.ok(Math.abs(Math.hypot(x, z) - 10) < 1e-9);
 });
+
+test('condenser explosions cover rings of tiles around the tile the player is in', () => {
+  // R1 is off-centre in the tile centred on (8, 8). Each probe is just inside or outside the blast's edge.
+  for (const [count, half] of [[1, 4], [2, 12], [3, 20]]) {
+    const sim = new Sim({ fight, strat, seed: 3 });
+    const probes = { M1: [8 - half + 0.1, 8], M2: [8, 8 - half + 0.1], H1: [8 - half - 0.1, 8], H2: [8, 8 - half - 0.1] };
+    for (const p of sim.players) sim.place(p, -19, 19);
+    sim.place(sim.player('R1'), 11.5, 4.5);
+    for (const [slot, [x, z]] of Object.entries(probes)) sim.place(sim.player(slot), x, z);
+    const hit = [];
+    sim.damage = (v) => hit.push(v.slot);
+    sim.player('R1').statuses = [{ id: 'condenser', end: 0, count }];
+    sim.expireStatuses();
+    assert.deepEqual(hit.sort(), ['M1', 'M2', 'R1'], `${count} stacks`);
+  }
+});
