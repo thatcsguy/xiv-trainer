@@ -19,6 +19,8 @@ export const ACTIONS = [
   act('target', 'Next party member', 'Targeting', ['Tab', null], 'Pad4'),
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => act(`party${i}`, `Target party list ${i}${i === 1 ? ' (you)' : ''}`, 'Targeting', [`F${i}`, null])),
   act('pull', 'Pull', 'Trainer', ['Enter', null], 'Pad9'),
+  act('explain', 'Explain this mechanic', 'Trainer', ['KeyK', null], 'Pad10'),
+  act('duty', 'Open the duty list', 'Trainer', ['KeyU', null], 'Pad11'),
   act('reset', 'Reset', 'Trainer', ['Backspace', null], 'Pad8'),
   act('hints', 'Show hidden hitboxes', 'Trainer', ['KeyH', null]),
   act('spot', 'Show my strat spot', 'Trainer', ['KeyG', null]),

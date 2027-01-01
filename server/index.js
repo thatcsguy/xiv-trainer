@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Sim } from './sim.js';
 import { preview } from './preview.js';
+import { explain, mechanicAt } from './guide.js';
 import { FIGHTS } from '../fights/index.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -38,9 +39,15 @@ const server = http.createServer(async (req, res) => {
 });
 
 const sim = new Sim({ ...(FIGHTS.find((f) => f.fight.id === process.env.FIGHT) ?? FIGHTS[0]), seed: Number(process.env.SEED) || Date.now() });
-const previews = new Map(FIGHTS.map((f) => [f.fight.id, preview(f)]));
+const previews = new Map();
+/** Worked out the first time a fight is opened. */
+function previewOf(fight, strat) {
+  if (!previews.has(fight.id)) previews.set(fight.id, preview({ fight, strat }));
+  return previews.get(fight.id);
+}
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 const clients = new Map(); // socket -> { slot }
+let paused = false; // only ever by the one person playing
 
 const send = (ws, msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
 
@@ -52,7 +59,10 @@ function leave(ws) {
   p.name = null;
   p.y = 0;
   c.slot = null;
+  paused = false;
 }
+
+const playing = () => [...clients.values()].filter((c) => c.slot).length;
 
 function claim(ws, slot, name) {
   const p = sim.player(slot);
@@ -72,11 +82,19 @@ const handlers = {
   spectate: (ws) => { leave(ws); send(ws, { t: 'joined', slot: null }); },
   pos: (ws, m) => { const { slot } = clients.get(ws); if (slot) sim.humanMove(slot, m); },
   act: (ws, m) => { const { slot } = clients.get(ws); if (slot) sim.useAbility(slot, m.id, m); },
-  start: (_ws, m) => sim.start(m.from),
-  reset: () => sim.reset(),
+  start: (_ws, m) => { paused = false; sim.start(m.from, { solo: !!m.solo, again: !!m.again }); },
+  reset: () => { paused = false; sim.reset(); },
+  /** Reading the explanation stops the fight, unless someone else is playing too. */
+  pause: (ws, m) => { paused = !!m.on && sim.phase === 'running' && !!clients.get(ws).slot && playing() === 1; },
+  guide: (ws, m) => {
+    const live = sim.phase !== 'idle';
+    const id = m.id ?? (live ? mechanicAt(sim.fight, sim.strat, sim.time) : null);
+    send(ws, { t: 'guide', live, guide: id && explain(sim, id, live ? sim.pulled : sim.seed), paused });
+  },
   fight: (_ws, m) => {
     const next = FIGHTS.find((f) => f.fight.id === m.id);
     if (!next || next.fight === sim.fight) return;
+    paused = false;
     sim.load(next.fight, next.strat);
     for (const c of clients.keys()) welcome(c);
   },
@@ -87,11 +105,15 @@ function welcome(ws) {
   const { fight, strat } = sim;
   send(ws, {
     t: 'welcome',
-    fights: FIGHTS.map((f) => ({ id: f.fight.id, name: f.fight.name })),
+    fights: FIGHTS.map((f) => ({
+      id: f.fight.id, name: f.fight.name, tier: f.fight.tier ?? null,
+      mechanics: f.fight.checkpoints.map((c) => ({ id: c.id, name: c.name, solo: !!c.end })),
+    })),
+    guides: Object.keys(strat.guide ?? {}),
     fight: { id: fight.id, name: fight.name, boss: fight.boss, model: fight.model, arena: fight.arena, checkpoints: fight.checkpoints.map(({ id, name, t }) => ({ id, name, t })) },
     strat: { name: strat.name, notes: strat.notes, waymarks: strat.waymarks || {} },
     fx: [...sim.fx.values()],
-    preview: previews.get(fight.id),
+    preview: previewOf(fight, strat),
     kos: sim.koLog,
   });
 }
@@ -115,9 +137,9 @@ setInterval(() => {
   owed = Math.min(owed + now - last, 250); // after a stall, do not fast-forward the fight
   last = now;
   let ticked = false;
-  while (owed >= TICK) { sim.tick(TICK / 1000); owed -= TICK; ticked = true; }
+  while (owed >= TICK) { if (!paused) sim.tick(TICK / 1000); owed -= TICK; ticked = true; }
   if (!ticked) return;
-  const frame = JSON.stringify({ t: 's', ev: sim.drain(), ...sim.snapshot() });
+  const frame = JSON.stringify({ t: 's', paused, ev: sim.drain(), ...sim.snapshot() });
   for (const ws of clients.keys()) if (ws.readyState === ws.OPEN) ws.send(frame);
 }, 8);
 

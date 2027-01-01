@@ -62,6 +62,7 @@ export class Sim {
 
   /** The boss, or one of the other enemies by id. */
   enemy(id) {
+    if (Array.isArray(id)) return { x: id[0], z: id[1], f: 0 }; // a bare spot on the floor can be a source too
     const e = !id || id === 'boss' ? this.boss : this.adds.get(id);
     if (!e) throw new Error(`No enemy ${id} on the field`);
     return e;
@@ -85,6 +86,9 @@ export class Sim {
     this.boss = { x: 0, z: 0, f: 0, anim: 'idle', animAt: 0, wings: false, cast: null, faceAggro: true, targetable: true, hidden: false, ...this.fight.bossStart };
     this.adds = new Map();
     this.tethers = [];
+    this.zones = [];
+    this.marks = {};
+    this.stopAt = Infinity;
     this.aggro = 'T1';
     for (const p of this.players) {
       Object.assign(p, { hp: 100, ko: false, statuses: [], lastHit: -99, graceUntil: -99, rescuedUntil: -99, cds: {}, used: new Set(), react: 0.3 });
@@ -95,11 +99,20 @@ export class Sim {
     this.emit({ e: 'reset' });
   }
 
-  start(checkpointId) {
+  /**
+   * Begin a pull. `solo` stops at the end of the chosen mechanic, if the fight says where that is.
+   * `again` repeats the last pull's pattern.
+   */
+  start(checkpointId, { solo = false, again = false } = {}) {
     this.reset();
     const cp = this.fight.checkpoints.find((c) => c.id === checkpointId) || this.fight.checkpoints[0];
-    const rng = makeRng(this.seed);
-    this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0;
+    if (!again || this.pulled === undefined) {
+      this.pulled = this.seed;
+      this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0;
+    }
+    const rng = makeRng(this.pulled);
+    this.checkpoint = cp.id;
+    if (solo && cp.end) this.stopAt = cp.end;
     this.vars = this.fight.roll(rng);
     this.steps = stepsFor(this.strat, this.vars);
     this.splits = [...(this.strat.splits || [])];
@@ -126,6 +139,7 @@ export class Sim {
 
   tick(dt) {
     this.time += dt;
+    if (this.phase === 'running' && this.time >= this.stopAt) this.finish();
     if (this.phase !== 'running') {
       for (const p of this.players) p.statuses = p.statuses.filter((s) => s.end > this.time);
       this.moveBots(dt);
@@ -142,6 +156,7 @@ export class Sim {
     this.passTethers();
     this.expireStatuses();
     this.tickDots(dt);
+    this.tickZones();
     for (const [id, f] of this.fx) if (f.end <= this.time) this.fx.delete(id);
     for (const e of [this.boss, ...this.adds.values()]) if (e.cast && this.time > e.cast.at + e.cast.dur) e.cast = null;
     if (this.boss.faceAggro) {
@@ -183,6 +198,10 @@ export class Sim {
         this.expireStatuses();
         break;
       case 'hit': this.resolveHit(e); break;
+      case 'zone': this.zones.push({ ...e, next: this.time + (e.delay ?? 0), end: this.time + e.dur }); break;
+      case 'mark': for (const p of this.players) this.marks[p.slot] = [p.x, p.z]; break;
+      case 'rewind': this.rewind(); break;
+      case 'call': e.fn(this); break; // for the rare thing data cannot say
       case 'end': this.finish(); break;
       default: throw new Error(`Unknown timeline entry ${e.do}`);
     }
@@ -200,6 +219,37 @@ export class Sim {
     } else Object.assign(a, to);
     if (anim) { a.anim = anim; a.animAt = this.time; }
     if (blink) this.emit({ e: 'blink', x: a.x, z: a.z, small: true });
+  }
+
+  /** Ground that keeps hurting whoever stands in it, once a second. */
+  tickZones() {
+    for (const z of this.zones) {
+      if (this.time < z.next) continue;
+      z.next += 1;
+      for (const p of this.players) if (inShape(z.shape, p.x, p.z)) this.damage(p, { name: z.name, dmg: z.dmg ?? 45, kind: z.kind ?? 'magic', avoidable: true });
+    }
+    this.zones = this.zones.filter((z) => z.end > this.time);
+  }
+
+  /** Everyone goes back to where they stood at the last `mark`. Facing is kept, as in the game. */
+  rewind() {
+    for (const p of this.players) {
+      const to = this.marks[p.slot];
+      if (!to) continue;
+      this.place(p, ...to);
+      this.emit({ e: 'blink', x: to[0], z: to[1], small: true });
+    }
+  }
+
+  /** Push people `d` yalms: away from `from`, or all the same way along `dir`. A negative `d` draws in and stops at the source. */
+  knock(p, { from, dir, d }) {
+    if (p.statuses.some((s) => STATUSES[s.id].steady)) return;
+    const src = from && this.enemy(from);
+    const a = src ? facing(src.x, src.z, p.x, p.z) : dir;
+    const go = src && d < 0 ? -Math.min(-d, dist(src.x, src.z, p.x, p.z)) : d;
+    const [x, z] = [p.x + Math.sin(a) * go, p.z + Math.cos(a) * go];
+    if (pastEdge(this.fight.arena, x, z) > 0) this.overTheEdge(p);
+    this.place(p, x, z);
   }
 
   moveEnemies() {
@@ -242,8 +292,8 @@ export class Sim {
     if (sel?.status) return this.players.filter((p) => p.statuses.some((s) => s.id === sel.status));
     if (sel?.tether) return this.tethers.filter((t) => t.id === sel.tether).map((t) => this.player(t.to));
     if (sel?.closest || sel?.farthest) {
-      const sorted = [...this.players].sort((a, b) =>
-        dist(a.x, a.z, this.boss.x, this.boss.z) - dist(b.x, b.z, this.boss.x, this.boss.z));
+      const o = this.enemy(sel.to);
+      const sorted = [...this.players].sort((a, b) => dist(a.x, a.z, o.x, o.z) - dist(b.x, b.z, o.x, o.z));
       return sel.closest ? sorted.slice(0, sel.closest) : sorted.slice(-sel.farthest);
     }
     throw new Error(`Unknown selector ${JSON.stringify(sel)}`);
@@ -290,6 +340,7 @@ export class Sim {
   land(e, instances) {
     const spots = this.players.map((p) => ({ p, x: p.x, z: p.z }));
     for (const i of instances) i.victims = i.shape ? spots.filter((s) => inShape(i.shape, s.x, s.z)).map((s) => s.p) : this.players;
+    if (e.gaze) for (const i of instances) i.victims = i.victims.filter((p) => this.looksAt(p, this.enemy(e.gaze)));
     for (const [n, { t, shape, victims }] of instances.entries()) {
       if (e.boom !== false) this.emit({ e: 'boom', name: e.name, style: e.style, shape, on: t?.slot });
       if (e.dive && t) this.emit({ e: 'dive', x: t.x, z: t.z, drop: e.dive === 'drop' });
@@ -307,14 +358,38 @@ export class Sim {
         const isTarget = v === t;
         let dmg = isTarget || e.others === undefined ? base : e.others;
         if (e.tanks !== undefined && v.role === 'tank') dmg = e.tanks;
+        // What you carry can change what the same hit does to you.
+        for (const [id, d] of Object.entries(e.versus || {})) if (v.statuses.some((s) => s.id === id)) dmg = d;
+        if (e.needs && !v.statuses.some((s) => s.id === e.needs)) dmg = LETHAL;
         if (e.nonTanks !== undefined && v.role !== 'tank') dmg = e.nonTanks;
         if (e.split) dmg = (e.dmg / victims.length) * (v.role === 'tank' ? e.tankShare ?? 1 : 1);
         const inflict = [...(e.inflict || []), ...((!isTarget && e.inflictOthers) || [])];
         this.damage(v, { ...e, dmg, inflict, clipped: !!t && !isTarget && !e.split, short: base > e.dmg });
+        if (e.flip) this.flip(v, e.flip);
+        if (e.knock) this.knock(v, e.knock);
       }
+      if (e.pool && t) this.run({ do: 'zone', name: e.pool.name, dur: e.pool.dur, delay: 2.7, // time to step out of it
+        shape: { k: 'circle', x: t.x, z: t.z, r: e.pool.r } });
+      if (e.pool && t) this.addFx({ fx: 'pool', x: t.x, z: t.z, r: e.pool.r, dur: e.pool.dur });
       // One explosion however many towers were missed.
-      if (e.empty && !victims.length && !this.pending.some((x) => x.e.name === e.empty.hit.name)) this.pending.push({ at: this.time + e.empty.after, e: e.empty.hit, instances: [{ t: null, shape: null }] });
+      const missed = e.empty && victims.length < (e.empty.min ?? 1);
+      if (missed && e.empty.hit.because) this.emit({ e: 'boom', name: e.empty.hit.name, style: 'missed', shape }); // show which one it was
+      if (missed && !this.pending.some((x) => x.e.name === e.empty.hit.name)) this.pending.push({ at: this.time + e.empty.after, e: e.empty.hit, instances: [{ t: null, shape: null }] });
     }
+  }
+
+  /** A gaze only catches people who have it in front of them. */
+  looksAt(p, src) {
+    const off = facing(p.x, p.z, src.x, src.z) - p.f;
+    return Math.cos(off) > Math.SQRT1_2;
+  }
+
+  /** Swap one status for its opposite, keeping the time left. */
+  flip(p, [a, b]) {
+    const s = p.statuses.find((x) => x.id === a || x.id === b);
+    if (!s) return;
+    p.statuses = p.statuses.filter((x) => x !== s);
+    this.applyStatus(p, s.id === a ? b : a, s.end - this.time);
   }
 
   /** The attacker runs to its target and stops just short of them. */
@@ -330,7 +405,8 @@ export class Sim {
     const invuln = p.statuses.some((s) => s.id === 'invuln') && !e.pierce;
     const has = (id) => p.statuses.some((s) => s.id === id);
     let dmg = e.dmg;
-    const vulns = [['physvuln', e.kind === 'phys'], ['magvuln', e.kind === 'magic'], ['lightningdown', e.lightning]]
+    const weak = e.element && Object.keys(STATUSES).filter((id) => STATUSES[id].weakTo === e.element && has(id));
+    const vulns = [...(weak || []).map((id) => [id, true]), ['physvuln', e.kind === 'phys'], ['magvuln', e.kind === 'magic'], ['lightningdown', e.lightning]]
       .filter(([id, applies]) => applies && has(id)).map(([id]) => id);
     dmg *= VULN_MULT ** vulns.length;
     if (invuln) dmg = 0;
@@ -344,7 +420,8 @@ export class Sim {
     this.emit({ e: 'dmg', slot: p.slot, name: e.name, amount: Math.round(Math.min(dmg, LETHAL)) });
     if (p.hp <= 0) {
       let why = e.clipped ? `someone else's ${e.name}` : e.name;
-      if (vulns.length && e.dmg < 100) why += ` with ${vulns.map((id) => STATUSES[id].name).join(' and ')}`;
+      if (e.because) why += `, ${e.because}`;
+      else if (vulns.length && e.dmg < 100) why += ` with ${vulns.map((id) => STATUSES[id].name).join(' and ')}`;
       else if (e.split) why += ' without enough people sharing it';
       else if (e.short && !e.clipped) why += ' from a tether that was too short';
       this.ko(p, why);
@@ -441,7 +518,7 @@ export class Sim {
       if (live) botAbilities(this, p, goal);
       const d = dist(goal.pos[0], goal.pos[1], p.x, p.z);
       if (d < 0.05) {
-        p.f = Math.atan2(this.boss.x - p.x, this.boss.z - p.z);
+        p.f = Math.atan2(this.boss.x - p.x, this.boss.z - p.z) + (goal.step?.face === 'away' ? Math.PI : 0);
         p.moving = false;
         continue;
       }
@@ -490,7 +567,7 @@ export class Sim {
         break;
       case 'rescue': {
         if (!other || dist(p.x, p.z, other.x, other.z) > ab.range) return false;
-        if (other.statuses.some((s) => s.id === 'kbimmune')) return false;
+        if (other.statuses.some((s) => STATUSES[s.id].steady)) return false;
         this.place(other, p.x, p.z);
         other.rescuedUntil = this.time + 1.5;
         break;

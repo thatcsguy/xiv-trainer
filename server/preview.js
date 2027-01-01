@@ -6,7 +6,7 @@ const DT = 1 / 30;
 const DRAWN = new Set(['fx', 'boom', 'dive', 'beam', 'blink', 'ko']);
 
 /** What makes an event look different from others of its kind. */
-const look = (e) => [e.e, e.fx, e.style, e.shape?.k ?? e.shape, e.shape?.tiles, e.seq?.length, e.drop, e.small].join();
+const look = (e) => [e.e, e.fx, e.style, e.shape?.k ?? e.shape, e.shape?.tiles, e.seq?.length, e.drop, e.small, e.kind, e.color].join();
 
 /** Names for everything on screen in this snapshot that could need drawing in a new way. */
 function* sights(s) {
@@ -31,7 +31,7 @@ export function preview({ fight, strat }) {
   const isNew = (key) => !seen.has(key) && !!seen.add(key);
   const frames = [];
   // One clean pull, and one where a player stands still, for what only shows up when things go wrong.
-  for (const [seed, idle] of [[1, false], [2, true]]) {
+  for (const [seed, idle] of [[1, false], [2, true], ...(strat.guide ? [[3, false], [4, false], [5, false]] : [])]) {
     const sim = new Sim({ fight, strat, seed });
     sim.player('R1').human = idle;
     sim.start();

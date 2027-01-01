@@ -7,6 +7,8 @@ const COLORS = {
   electray: 0x6fd8ff, flight: 0xc46bff, dive: 0xff6fd0, vortex: 0x9a7bff, gleam: 0xbfe3ff, spark: 0xffe27a,
   cleave: 0xc46bff, star: 0xffa0f0, jolt: 0xff6a5c, cage: 0x8fd0ff, bolt: 0xffc861, raidwide: 0xb06cff,
   thrust: 0xff8a5c, storm: 0x9fd4ff, quake: 0xd9a25a, mercy: 0xffe9a8, collapse: 0xd01f3a, leap: 0x5aa8ff, rage: 0xffc861,
+  lamp: 0xffb648, ember: 0xff7a35, tide: 0x38c8ff, spray: 0x9fe8ff, white: 0xfff6d8, black: 0x8a3df0, near: 0x5ad0ff, far: 0xff6a6a,
+  night: 0x8f7bff, moon: 0xcfe0ff, gaze: 0xff3d5a, missed: 0xff2a3a,
   bash: 0xfff0b8, dance: 0xfff0b8, tower: 0x8fe0ff, eternal: 0xff5a4d,
 };
 const ARENA_HALF = 20;
@@ -14,7 +16,7 @@ const NEAR = '#ff6fc4';
 const FAR = '#4fb4ff';
 
 // Two-pass drawing of double-sided materials looks the same here and makes three.js look the shader up again every frame.
-const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+export const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
 
 const fadeUp = (() => {
   const c = document.createElement('canvas');
@@ -33,13 +35,13 @@ function flat(shape) {
   return new THREE.PlaneGeometry(shape.w, shape.h);
 }
 
-function place(mesh, shape, y) {
+export function place(mesh, shape, y) {
   mesh.rotation.set(-Math.PI / 2, 0, shape.rot || 0);
   mesh.position.set(shape.x, y, shape.z);
 }
 
 /** A flat shape with a bright outline. */
-function decal(shape, color, opacity) {
+export function decal(shape, color, opacity) {
   const g = new THREE.Group();
   const geo = flat(shape);
   const fill = new THREE.Mesh(geo, additive(color, opacity));
@@ -60,7 +62,7 @@ function tilesIn(shape, size) {
 }
 
 /** Light rising off the outline of a hit. */
-function curtain(shape, color, height) {
+export function curtain(shape, color, height) {
   let geo;
   if (shape.k === 'cone') geo = new THREE.CylinderGeometry(shape.r, shape.r, height, 24, 1, true, shape.f - shape.a / 2, shape.a);
   else if (shape.k === 'circle') geo = new THREE.CylinderGeometry(shape.r, shape.r, height, 48, 1, true);
@@ -91,7 +93,7 @@ function bolt(from, to, color, radius = 0.09) {
 
 const glyphs = new Map();
 /** An icon that floats in the world. Its picture is drawn and uploaded once, then shared by every sprite with that name. */
-function glyph(name, draw, w = 256, h = 128) {
+export function glyph(name, draw, w = 256, h = 128) {
   if (!glyphs.has(name)) glyphs.set(name, picture(draw, w, h));
   return new THREE.Sprite(new THREE.SpriteMaterial({ map: glyphs.get(name), transparent: true, depthTest: false, depthWrite: false }));
 }
@@ -124,8 +126,8 @@ function diamonds(kind) {
 }
 
 // Styles that land on top of each other. Dimmed, or the overlap hides the people inside.
-const DIM = { thrust: 0.3, storm: 0.55, mercy: 0.4, leap: 0.5, collapse: 0.6 };
-const TALL = { cleave: 9, leap: 8, quake: 2.2, thrust: 5 };
+const DIM = { thrust: 0.3, storm: 0.55, mercy: 0.4, leap: 0.5, collapse: 0.6, lamp: 0.6, white: 0.45, black: 0.55, spray: 0.6, night: 0.5, tide: 0.7, moon: 0.7 };
+const TALL = { cleave: 9, missed: 12, leap: 8, quake: 2.2, thrust: 5 };
 
 /** Stone thrown up along the ring a shockwave has reached. */
 function rubble(shape) {
@@ -144,6 +146,9 @@ function rubble(shape) {
   }
   return m;
 }
+
+/** Soak spots: glow and rim. */
+const TOWER = { water: [0x4fb8ff, 0xbfefff], fire: [0xff7a2a, 0xffd9a0], gold: [0xffb02e, 0xffe7a0], white: [0xfff0c0, 0xffffff], black: [0x6a1fd0, 0xc79bff] };
 
 const ELECTROPE = new THREE.MeshStandardMaterial({ color: 0x4a3f78, metalness: 0.7, roughness: 0.3, emissive: 0x4b2ba0, emissiveIntensity: 0.6 });
 
@@ -228,7 +233,7 @@ export class Fx {
     if (e.style === 'storm') g.add(bolt(new THREE.Vector3(shape.x, 22, shape.z), new THREE.Vector3(shape.x, 0, shape.z), color, 0.16));
     g.add(curtain(shape, color, TALL[e.style] ?? 3.6));
     g.traverse((o) => { if (o.material) o.material.opacity *= DIM[e.style] ?? 1; });
-    this.fadeOut(g, now, e.style === 'gleam' || e.shape.tiles ? 2 : 0.7); // these linger so they can be counted
+    this.fadeOut(g, now, e.style === 'gleam' || e.style === 'missed' || e.shape.tiles ? 2 : 0.7); // these linger so they can be counted
   }
 
   dive(e, now) {
@@ -356,7 +361,7 @@ export class Fx {
     const donut = f.shape === 'donut';
     const m = new THREE.Mesh(donut ? new THREE.RingGeometry(5.6, 7.4, 64) : new THREE.CircleGeometry(4.4, 48), additive(donut ? 0x6fd8ff : 0xc46bff, 0.5));
     m.rotation.x = -Math.PI / 2;
-    m.position.y = 0.06;
+    m.position.set(f.x ?? 0, 0.06, f.z ?? 0);
     this.add(m, f.at, f.end, (t) => {
       const p = (t % 1.1) / 1.1;
       m.scale.setScalar(donut ? 1.35 - 0.35 * p : 0.35 + 0.75 * p);
@@ -457,15 +462,24 @@ export class Fx {
 
   fx_tower(f) {
     const g = new THREE.Group();
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(f.r, 48), additive(0x4fb8ff, 0.22));
-    const ring = new THREE.Mesh(new THREE.RingGeometry(f.r - 0.2, f.r, 48), additive(0xbfefff, 0.95));
+    const [base, rim] = TOWER[f.color] ?? TOWER.water;
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(f.r, 48), additive(base, 0.22));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(f.r - 0.2, f.r, 48), additive(rim, 0.95));
     disc.rotation.x = ring.rotation.x = -Math.PI / 2;
     disc.position.y = 0.09;
     ring.position.y = 0.1;
-    const column = curtain({ k: 'circle', x: 0, z: 0, r: f.r }, 0x6fc8ff, 7);
-    const sword = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), additive(0xdff6ff, 0.9));
+    const column = curtain({ k: 'circle', x: 0, z: 0, r: f.r }, base, 7);
+    const sword = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), additive(rim, 0.9));
     sword.scale.set(0.5, 2, 0.5);
     g.add(disc, ring, column, sword);
+    // One bright spot on the floor for every person it needs.
+    for (let i = 0; i < (f.need ?? 0); i++) {
+      const pip = new THREE.Mesh(new THREE.CircleGeometry(0.38, 20), additive(rim, 1));
+      const a = (i / f.need) * Math.PI * 2;
+      pip.rotation.x = -Math.PI / 2;
+      pip.position.set(f.need > 1 ? Math.sin(a) * f.r * 0.5 : 0, 0.11, f.need > 1 ? Math.cos(a) * f.r * 0.5 : 0);
+      g.add(pip);
+    }
     g.position.set(f.x, 0, f.z);
     this.add(g, f.at, f.end, (t, k) => {
       const grow = Math.min(1, t * 2);

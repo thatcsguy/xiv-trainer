@@ -3,6 +3,8 @@ import { SLOTS, ABILITIES, STATUSES, RUN_SPEED, runSpeed } from '/shared/party.j
 import { Stage } from '/stage.js';
 import { Boss, Knight, Member, loadKnights } from '/actors.js';
 import { Fx, condenserCube, tetherLine } from '/fx.js';
+import '/fx-vigil.js';
+import { guideView } from '/guide.js';
 import { Input, ACTIONS } from '/input.js';
 import { Layout } from '/layout.js';
 import { statusIcon, actionIcon, roleIcon } from '/icons.js';
@@ -12,7 +14,7 @@ const label = (slot) => SLOTS.find((s) => s.id === slot)?.label ?? slot;
 const clockText = (t) => `${t < 0 ? '-' : ''}${Math.floor(Math.abs(t) / 60)}:${String(Math.floor(Math.abs(t) % 60)).padStart(2, '0')}`;
 
 // ---- settings -------------------------------------------------------------------------------
-const settings = { slot: 'R1', name: '', hints: false, spot: false, bloom: true, sens: 1, inverty: false, binds: null, layout: null };
+const settings = { slot: 'R1', name: '', hints: false, spot: false, solo: true, bloom: true, sens: 1, inverty: false, binds: null, layout: null };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('xiv-trainer') || '{}')); } catch { /* start from defaults */ }
 const save = () => { try { localStorage.setItem('xiv-trainer', JSON.stringify(settings)); } catch { /* private mode */ } };
 
@@ -28,13 +30,15 @@ let state = null;   // latest snapshot
 let stateAt = 0;    // performance.now() when it arrived
 let mySlot = null;
 let target = null;
+let arena = null;
+let waymarks = {};
 const me = { speed: RUN_SPEED, x: 0, z: 0, y: 0, vy: 0, f: Math.PI, epoch: -1, ox: 0, oz: 0 };
 const cam = { yaw: 0, pitch: 0.55, dist: 23, focus: new THREE.Vector3() };
 
-const fightClock = () => (state ? state.time + Math.min(0.25, (performance.now() - stateAt) / 1000) : 0);
+const fightClock = () => (state?.paused ? state.time : state ? state.time + Math.min(0.25, (performance.now() - stateAt) / 1000) : 0);
 const fx = new Fx(stage.scene, {
   get boss() { return boss; },
-  memberPos: (slot) => members[slot].pos, aggro: () => state?.aggro ?? 'T1', hints: () => settings.hints,
+  memberPos: (slot) => members[slot].pos, aggro: () => state?.aggro ?? 'T1', hints: () => settings.hints, me: () => mySlot, round: () => arena.shape === 'circle', foe: (id) => foes.get(id)?.root.position,
 });
 
 const cubes = Object.fromEntries(SLOTS.map((s) => {
@@ -169,7 +173,7 @@ function banner(text) {
 }
 
 function showResult(kos) {
-  $('resulthead').textContent = kos.length ? `Section over: ${kos.length} KO${kos.length > 1 ? 's' : ''}` : 'Clean run, no KOs';
+  $('resulthead').textContent = kos.length ? `Over: ${kos.length} KO${kos.length > 1 ? 's' : ''}` : 'Clean run, no KOs';
   $('resultlist').replaceChildren(...kos.map((k) => {
     const li = document.createElement('li');
     li.textContent = `${clockText(k.time)}  ${label(k.slot)}: ${k.why}`;
@@ -205,19 +209,25 @@ function connect() {
   ws.onclose = () => { $('offline').hidden = false; setTimeout(connect, 1000); };
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
-    if (m.t === 's') {
+    if (m.t === 'guide') openGuide(m);
+    else if (m.t === 's') {
       if (rehearsal) { rehearsal.live = m; rehearsal.fx.push(...m.ev.filter((e) => e.e === 'fx')); return; }
       show(m);
     } else if (m.t === 'welcome') {
       setFight(m);
+      guides = m.guides;
+      $('explain').disabled = $('why').disabled = !guides.length;
       $('stratnotes').textContent = `Bots play "${m.strat.name}": ${m.strat.notes}`;
+      waymarks = m.strat.waymarks;
       stage.setWaymarks(m.strat.waymarks);
       const was = $('checkpoint').value;
       $('checkpoint').replaceChildren(...m.fight.checkpoints.map((c) => new Option(c.name, c.id)));
       if (m.fight.checkpoints.some((c) => c.id === was)) $('checkpoint').value = was;
+      if (queued?.fight === m.fight.id) $('checkpoint').value = queued.from;
+      showSolo();
       fx.clear();
       fx.warm();
-      if (rehearsed.has(m.fight.id)) { rehearsal = null; $('cover').hidden = true; m.fx.forEach((f) => fx.start(f)); } else rehearse(m);
+      if (rehearsed.has(m.fight.id)) { rehearsal = null; $('cover').hidden = true; m.fx.forEach((f) => fx.start(f)); startQueued(); } else rehearse(m);
     } else if (m.t === 'joined') {
       mySlot = m.slot;
       buildParty();
@@ -275,12 +285,21 @@ async function rehearse({ fight, preview, fx: running }) {
   if (run.live) show({ ...run.live, ev: [] });
   for (const f of run.fx) if (f.end > fightClock()) fx.start(f);
   $('cover').hidden = true;
+  startQueued();
 }
 
 function setFight({ fights, fight }) {
   $('bossname').textContent = fight.boss;
-  $('fight').replaceChildren(...fights.map((f) => new Option(f.name, f.id)));
+  const tiers = [...new Set(fights.map((f) => f.tier))];
+  $('fight').replaceChildren(...tiers.map((tier) => {
+    const g = document.createElement('optgroup');
+    g.label = tier ?? 'From the game';
+    g.append(...fights.filter((f) => f.tier === tier).map((f) => new Option(f.name, f.id)));
+    return g;
+  }));
+  duties = fights;
   $('fight').value = fight.id;
+  arena = fight.arena;
   stage.setArena(fight.arena);
   if (bossModel === fight.model) return;
   bossModel = fight.model;
@@ -407,7 +426,73 @@ function useAbility(i) {
   send({ t: 'act', id, f: me.f, target, tx: aim?.x, tz: aim?.z });
 }
 
-const pull = () => { send({ t: 'start', from: $('checkpoint').value }); $('view').focus(); };
+const pull = (again = false) => { send({ t: 'start', from: $('checkpoint').value, solo: settings.solo, again: again === true }); $('view').focus(); };
+
+// ---- duty list and explanations ---------------------------------------------------------------
+let duties = []; // every fight and its mechanics
+let guides = []; // mechanics of this fight that can be explained
+let queued = null; // picked in the duty list, starts once its fight has loaded
+function startQueued() { if (queued && queued.fight === $('fight').value) { queued = null; pull(); } }
+function showSolo() {
+  const mech = duties.find((f) => f.id === $('fight').value)?.mechanics.find((c) => c.id === $('checkpoint').value);
+  $('sololabel').hidden = !mech?.solo;
+}
+function enter(fight, from) {
+  $('duty').close();
+  queued = { fight, from };
+  if ($('fight').value !== fight) { send({ t: 'fight', id: fight }); return; }
+  $('checkpoint').value = from;
+  showSolo();
+  startQueued();
+}
+function openDuties() {
+  if ($('duty').open) return;
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
+  $('dutylist').replaceChildren(...[...new Set(duties.map((f) => f.tier))].sort((a, b) => !a - !b).flatMap((tier) => [
+    el('h3', '', tier ?? 'From the game'),
+    ...duties.filter((f) => f.tier === tier).map((f) => {
+      const row = el('div', 'duty');
+      const buttons = el('div', 'mechs');
+      buttons.append(...f.mechanics.map((c, i) => {
+        const b = el('button', i ? '' : 'primary', c.name);
+        b.onclick = () => enter(f.id, c.id);
+        return b;
+      }));
+      row.append(el('b', '', f.name), buttons);
+      return row;
+    }),
+  ]));
+  input.held.clear();
+  $('duty').showModal();
+}
+
+/** Explains the mechanic you are in, or the one picked in the menu. The fight waits while you read if you play alone. */
+function askGuide(id) {
+  if (!guides.length) { banner('This fight has no explanations yet'); return; }
+  const live = state && state.phase !== 'idle';
+  send({ t: 'pause', on: true });
+  send({ t: 'guide', id: id ?? (live ? undefined : guides.includes($('checkpoint').value) ? $('checkpoint').value : guides[0]) });
+}
+function openGuide({ guide, live, paused }) {
+  if (!guide) { askGuide(guides[0]); return; }
+  const mechs = duties.find((f) => f.id === $('fight').value).mechanics.filter((c) => guides.includes(c.id));
+  $('guidename').textContent = guide.name;
+  $('guidetabs').replaceChildren(...mechs.map((c) => {
+    const b = document.createElement('button');
+    b.textContent = c.name;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(c.id === guide.id));
+    b.onclick = () => askGuide(c.id);
+    return b;
+  }));
+  $('guidestate').textContent = `${live ? 'The pictures show the pattern of this pull.' : 'The pictures show an example pattern.'}${paused ? ' The fight is paused.' : ''}`;
+  $('guidebody').replaceChildren(...guideView(guide, { slot: mySlot, arena, marks: waymarks, live }));
+  $('guidebody').scrollTop = 0;
+  requestAnimationFrame(() => $('guidebody').focus());
+  input.held.clear();
+  if ($('result').open) $('result').close();
+  if (!$('guide').open) $('guide').showModal();
+}
 const reset = () => { send({ t: 'reset' }); $('view').focus(); };
 function toggle(key) { settings[key] = !settings[key]; $(key).checked = settings[key]; save(); }
 
@@ -417,6 +502,9 @@ const input = new Input($('view'), settings.binds, (a) => {
   if (a === 'inputmode') { buildHotbar(); return; }
   if (rehearsal) return;
   if (document.querySelector('dialog[open]')) {
+    if (a === 'explain' && $('guide').open) $('guide').close();
+    else if (a === 'explain' && $('result').open) askGuide();
+    if (a === 'duty' && $('duty').open) $('duty').close();
     if (a === 'pull' && $('result').open) pull();
     return;
   }
@@ -429,6 +517,8 @@ const input = new Input($('view'), settings.binds, (a) => {
     const others = partyOrder().filter((s) => s.id !== mySlot);
     setTarget(others[(others.findIndex((s) => s.id === target) + 1) % others.length].id);
   } else if (a === 'pull') { if (state?.phase !== 'running') pull(); }
+  else if (a === 'explain') askGuide();
+  else if (a === 'duty') openDuties();
   else if (a === 'reset') reset();
   else if (a === 'hints') { toggle('hints'); banner(`Hidden hitboxes ${settings.hints ? 'shown' : 'hidden'}`); }
   else if (a === 'spot') { toggle('spot'); banner(`Strat spot ${settings.spot ? 'shown' : 'hidden'}`); }
@@ -484,13 +574,28 @@ $('settings').addEventListener('cancel', (e) => { if (input.capture) e.preventDe
 $('settings').addEventListener('close', () => { if (input.capture) input.finishCapture(null); });
 
 function openSettings() { input.held.clear(); if (!$('settings').open) $('settings').showModal(); }
-$('pull').onclick = pull;
+$('pull').onclick = () => pull();
+$('explain').onclick = () => askGuide();
+$('why').onclick = () => askGuide();
+$('same').onclick = () => { $('result').close(); pull(true); };
+$('duties').onclick = openDuties;
+$('dutyclose').onclick = () => $('duty').close();
+$('guideclose').onclick = () => $('guide').close();
+// The key that opened a window closes it too.
+for (const [dialog, action] of [['guide', 'explain'], ['duty', 'duty']]) {
+  $(dialog).addEventListener('keydown', (e) => { if (input.binds[action].keys.includes(e.code)) { e.preventDefault(); $(dialog).close(); } });
+}
+$('result').addEventListener('keydown', (e) => { if (input.binds.explain.keys.includes(e.code)) { e.preventDefault(); askGuide(); } });
+$('guide').addEventListener('close', () => { send({ t: 'pause', on: false }); $('view').focus(); });
+$('checkpoint').onchange = () => { showSolo(); $('view').focus(); };
+$('solo').checked = settings.solo;
+$('solo').onchange = () => { settings.solo = $('solo').checked; save(); $('view').focus(); };
 $('reset').onclick = reset;
 $('fight').onchange = () => { send({ t: 'fight', id: $('fight').value }); $('view').focus(); };
 $('menu').onclick = openSettings;
 $('close').onclick = () => $('settings').close();
 $('settings').addEventListener('close', () => $('view').focus());
-$('again').onclick = pull;
+$('again').onclick = () => pull();
 $('dismiss').onclick = () => $('result').close();
 $('slot').value = settings.slot;
 $('name').value = settings.name;

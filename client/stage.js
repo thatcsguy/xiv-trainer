@@ -15,34 +15,44 @@ function canvasTexture(size, draw) {
   return t;
 }
 
+/** How each arena is coloured. Round ones use the stone platform, square ones the tiled floor. */
+const LOOKS = {
+  electrope: { sky: 0x0a0818, haze: 0x0d0a20, tiles: ['#1d1a2c', '#2a2540', '#241f37', '#3a3357', '#6d4fd0', '#1c1536', '#7a5cff'], lip: 0xb06cff },
+  cathedral: { sky: 0x070b18, haze: 0x0c1430, stone: [0, 3, 12], gold: ['#8f7434', '#3a2a08'], wall: [0x3f7bff, 0x8fc0ff], pillar: 0x2a3148, glass: [0x3f6bd0, 0x8a4fc0, 0xc08a3a] },
+  lamplight: { rim: 0xff9a4a, sky: 0x0d0807, haze: 0x1c100a, tiles: ['#1b1411', '#33271f', '#2b201a', '#4a3728', '#c8792a', '#20140a', '#c26a1e'], lip: 0xff9a3d, pillar: 0x2c2019, glass: [0xd07a2a, 0xa8481a, 0xe0b04a] },
+  tide: { rim: 0x4fc8ff, sky: 0x03101a, haze: 0x062234, stone: [-14, 8, 22], gold: ['#3f93a8', '#0a3442'], wall: [0x1fa8d8, 0x9ff0ff], pillar: 0x14384a, glass: [0x2a8fb0, 0x2a5fc0, 0x49c8b0] },
+  court: { rim: 0xd8c8ff, sky: 0x0c0b10, haze: 0x1a1820, tiles: ['#17151c', '#3a3844', '#211f29', '#55515f', '#b8a468', '#1a1820', '#a8935a'], lip: 0xe8d08a, pillar: 0x34323c, glass: [0xe8e0c0, 0x6a3fb0, 0xe8e0c0] },
+  night: { sky: 0x04040f, haze: 0x0a0a26, stone: [-12, -10, 16], gold: ['#7f8ad8', '#1e2460'], wall: [0x6a5cff, 0xc6ccff], pillar: 0x1b1b40, glass: [0x4f5fd0, 0x8a4fd0, 0xb9c6ff] },
+};
+
 /** Electrope floor: n by n tiles, with a faint line through each tile's middle for half-tile reads. */
-function floorTexture(n, glow) {
+function floorTexture(n, glow, [base, tileA, tileB, line, stud, cross, seam]) {
   return canvasTexture(2048, (g, s) => {
-    g.fillStyle = glow ? '#000' : '#1d1a2c';
+    g.fillStyle = glow ? '#000' : base;
     g.fillRect(0, 0, s, s);
     const t = s / n;
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < n; j++) {
         const [x, y] = [i * t, j * t];
         if (!glow) {
-          g.fillStyle = (i + j) % 2 ? '#2a2540' : '#241f37';
+          g.fillStyle = (i + j) % 2 ? tileA : tileB;
           g.fillRect(x + 6, y + 6, t - 12, t - 12);
-          g.strokeStyle = '#3a3357';
+          g.strokeStyle = line;
           g.lineWidth = 3;
           g.strokeRect(x + 26, y + 26, t - 52, t - 52);
         } else {
-          g.fillStyle = '#6d4fd0';
+          g.fillStyle = stud;
           for (const [cx, cy] of [[26, 26], [t - 26, 26], [26, t - 26], [t - 26, t - 26]]) {
             g.beginPath(); g.arc(x + cx, y + cy, 7, 0, 7); g.fill();
           }
-          g.fillStyle = '#1c1536';
+          g.fillStyle = cross;
           g.fillRect(x + t / 2 - 1.5, y + 30, 3, t - 60);
           g.fillRect(x + 30, y + t / 2 - 1.5, t - 60, 3);
         }
       }
     }
     if (glow) {
-      g.strokeStyle = '#7a5cff';
+      g.strokeStyle = seam;
       g.lineWidth = 7;
       for (let i = 0; i <= n; i++) {
         g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, s); g.moveTo(0, i * t); g.lineTo(s, i * t); g.stroke();
@@ -66,6 +76,7 @@ export class Stage {
     key.position.set(14, 30, 18);
     const rim = new THREE.DirectionalLight(0xa45cff, 2.0);
     rim.position.set(-16, 14, -26);
+    this.rim = rim;
     this.scene.add(key, rim);
 
 
@@ -89,16 +100,23 @@ export class Stage {
     if (!a) {
       a = this.set = this.arenas[arena.look] = new THREE.Group();
       this.scene.add(a);
-      if (arena.look === 'electrope') { this.buildFloor(); this.buildCity(); } else this.buildCathedral(arena.half);
+      const look = LOOKS[arena.look];
+      if (arena.shape === 'square') this.buildFloor(look); else this.buildCathedral(arena.half, look);
+      if (arena.look === 'electrope') this.buildCity();
+      else if (arena.shape === 'square') this.buildColumns(look);
     }
     a.visible = true;
-    const [sky, haze] = arena.look === 'electrope' ? [0x0a0818, 0x0d0a20] : [0x070b18, 0x0c1430];
-    this.scene.background.set(sky);
-    this.scene.fog.color.set(haze);
+    this.floors = a.floors;
+    this.floorMat = a.floorMat;
+    this.grid = null;
+    this.scene.background.set(LOOKS[arena.look].sky);
+    this.scene.fog.color.set(LOOKS[arena.look].haze);
+    this.rim.color.set(LOOKS[arena.look].rim ?? 0xa45cff);
   }
 
   /** King Thordan's round stone platform, with the death wall round its edge. */
-  buildCathedral(r) {
+  buildCathedral(r, look) {
+    const [red, green, blue] = look.stone;
     const outer = r + 5;
     const px = 2048;
     const draw = (glow) => canvasTexture(px, (g, s) => {
@@ -117,7 +135,7 @@ export class Stage {
           for (let i = 0; i < n; i++) {
             const a0 = turn + (i / n) * Math.PI * 2;
             const v = 52 + rnd() * 20;
-            g.fillStyle = `rgb(${v}, ${v + 3}, ${v + 12})`;
+            g.fillStyle = `rgb(${v + red}, ${v + green}, ${v + blue})`;
             g.beginPath();
             g.arc(c, c, (ri + 1.93) * u, a0 + 0.05 / ri, a0 + (Math.PI * 2) / n);
             g.arc(c, c, (ri + 0.05) * u, a0 + (Math.PI * 2) / n, a0 + 0.05 / ri, true);
@@ -127,7 +145,7 @@ export class Stage {
         g.fillStyle = '#343845';
         g.beginPath(); g.arc(c, c, 5 * u, 0, 7); g.fill();
       }
-      const gold = glow ? '#3a2a08' : '#8f7434';
+      const gold = look.gold[glow ? 1 : 0];
       ring(5, 0.35, gold); ring(12, 0.22, gold); ring(r - 0.6, 0.5, gold);
       g.save();
       g.translate(c, c);
@@ -147,19 +165,22 @@ export class Stage {
     const slab = new THREE.Mesh(new THREE.CylinderGeometry(outer, outer - 6, 6, 64), new THREE.MeshStandardMaterial({ color: 0x1b1e28, roughness: 0.9 }));
     slab.position.y = -3.02;
     // Everything from the line outwards is the wall.
-    const wall = new THREE.Mesh(new THREE.RingGeometry(r, outer, 96), new THREE.MeshBasicMaterial({ color: 0x3f7bff, transparent: true, opacity: 0.16, depthWrite: false }));
+    const wall = new THREE.Mesh(new THREE.RingGeometry(r, outer, 96), new THREE.MeshBasicMaterial({ color: look.wall[0], transparent: true, opacity: 0.16, depthWrite: false }));
     wall.rotation.x = -Math.PI / 2;
     wall.position.y = 0.025;
-    const line = new THREE.Mesh(new THREE.TorusGeometry(r, 0.09, 6, 128), new THREE.MeshBasicMaterial({ color: 0x8fc0ff }));
+    const line = new THREE.Mesh(new THREE.TorusGeometry(r, 0.09, 6, 128), new THREE.MeshBasicMaterial({ color: look.wall[1] }));
     line.rotation.x = Math.PI / 2;
     line.position.y = 0.05;
     const fade = canvasTexture(64, (g, s) => { const k = g.createLinearGradient(0, 0, 0, s); k.addColorStop(0, '#000'); k.addColorStop(1, '#fff'); g.fillStyle = k; g.fillRect(0, 0, s, s); });
-    const veil = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2.4, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0x4f8dff, transparent: true, opacity: 0.35, alphaMap: fade, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const veil = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 2.4, 96, 1, true), new THREE.MeshBasicMaterial({ color: look.wall[0], transparent: true, opacity: 0.35, alphaMap: fade, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     veil.position.y = 1.2;
     this.set.add(top, slab, wall, line, veil);
+    this.buildColumns(look);
+  }
 
+  buildColumns(look) {
     // Columns and light a long way off, so the edge of the fight stays uncluttered.
-    const stone = new THREE.MeshStandardMaterial({ color: 0x2a3148, roughness: 0.9 });
+    const stone = new THREE.MeshStandardMaterial({ color: look.pillar, roughness: 0.9 });
     const shaft = new THREE.InstancedMesh(new THREE.CylinderGeometry(2.6, 3.2, 90, 10), stone, 24);
     const arch = new THREE.InstancedMesh(new THREE.TorusGeometry(8.4, 1.1, 8, 20, Math.PI), stone, 24);
     const m = new THREE.Matrix4();
@@ -174,7 +195,7 @@ export class Stage {
       m.compose(new THREE.Vector3(Math.sin(b) * 65.4, 32, Math.cos(b) * 65.4), q.setFromAxisAngle(up, b), one);
       arch.setMatrixAt(i, m);
       if (i % 3) continue;
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry(9, 44), new THREE.MeshBasicMaterial({ color: [0x3f6bd0, 0x8a4fc0, 0xc08a3a][(i / 3) % 3], transparent: true, opacity: 0.4, side: THREE.DoubleSide, forceSinglePass: true, fog: false }));
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(9, 44), new THREE.MeshBasicMaterial({ color: look.glass[(i / 3) % 3], transparent: true, opacity: 0.4, side: THREE.DoubleSide, forceSinglePass: true, fog: false }));
       glass.position.set(Math.sin(b) * 74, 12, Math.cos(b) * 74);
       glass.rotation.y = b;
       this.set.add(glass);
@@ -182,15 +203,15 @@ export class Stage {
     this.set.add(shaft, arch);
   }
 
-  buildFloor() {
-    this.floors = {};
-    for (const n of [4, 5]) this.floors[n] = { map: floorTexture(n, false), emissiveMap: floorTexture(n, true) };
-    this.floorMat = new THREE.MeshStandardMaterial({ ...this.floors[4], emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.55, metalness: 0.35 });
+  buildFloor(look) {
+    this.floors = this.set.floors = {};
+    for (const n of look === LOOKS.electrope ? [4, 5] : [4]) this.floors[n] = { map: floorTexture(n, false, look.tiles), emissiveMap: floorTexture(n, true, look.tiles) };
+    this.floorMat = this.set.floorMat = new THREE.MeshStandardMaterial({ ...this.floors[4], emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.55, metalness: 0.35 });
     const top = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), this.floorMat);
     top.rotation.x = -Math.PI / 2;
     const slab = new THREE.Mesh(new THREE.BoxGeometry(41, 2.5, 41), new THREE.MeshStandardMaterial({ color: 0x17132a, metalness: 0.6, roughness: 0.4 }));
     slab.position.y = -1.27;
-    const lip = new THREE.MeshBasicMaterial({ color: 0xb06cff });
+    const lip = new THREE.MeshBasicMaterial({ color: look.lip });
     for (const [x, z, w, d] of [[0, -20.2, 40.8, 0.16], [0, 20.2, 40.8, 0.16], [-20.2, 0, 0.16, 40.8], [20.2, 0, 0.16, 40.8]]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), lip);
       m.position.set(x, 0.02, z);

@@ -86,6 +86,61 @@ const KNIGHTS = {
   axe: { pieces: ['knightcape', 'knighthelm', 'axe'], scale: 2.7, plate: 0x6f6a58, trim: 0xe0b04c, cloth: 0x4a3410 },
   paladin: { pieces: ['knightcape', 'sword', 'shield'], scale: 2.7, plate: 0xb9c3da, trim: 0xe8cf8a, cloth: 0x1f6a5e },
 };
+// The Long Vigil's bosses share that body. `extras` hangs what makes each one recognisable on its bones.
+Object.assign(KNIGHTS, {
+  lamplighter: { pieces: ['knightcape', 'spear'], scale: 4.1, ring: 5, plate: 0x4a3a30, trim: 0xe0963a, cloth: 0x5a2410, extras: 'lamp' },
+  undertow: { pieces: ['king', 'spear'], scale: 4.1, ring: 5, plate: 0x2f7f8f, trim: 0x9fe8e0, cloth: 0x0f3a5a, extras: 'tide' },
+  verity: { pieces: ['knightcape', 'sword', 'shield'], scale: 3.9, ring: 5, plate: 0xf2eee0, trim: 0xe8c25a, cloth: 0xe6dcc0, extras: 'light' },
+  censure: { pieces: ['knightcape', 'knighthelm', 'axe'], scale: 3.9, ring: 5, plate: 0x2a2036, trim: 0x8a4fe0, cloth: 0x1c0a30, extras: 'dark' },
+  nocturne: { pieces: ['king', 'greatsword'], scale: 4.3, ring: 5, plate: 0x39386a, trim: 0xb9c6ff, cloth: 0x1a1440, extras: 'night' },
+  echo: { pieces: ['king', 'greatsword'], scale: 4.1, plate: 0x8f9bff, trim: 0xd6dcff, cloth: 0x6a6fd8, extras: 'night', ghost: true },
+});
+
+const glow = (color, opacity = 0.85) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+/** Returns a function that animates the extras. `body` is the scaled figure: units are metres at human size, and it faces +z. */
+function dress(kind, body, mats) {
+  const bone = (n) => body.getObjectByName(n);
+  const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.frustumCulled = false; parent.add(m); mats.push(mat); return m; };
+  const solid = (color) => new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.45 });
+  const halo = (color, r = 0.34) => {
+    const g = new THREE.Group();
+    g.position.set(0, 0.14, -0.2);
+    bone('head').add(g);
+    add(g, new THREE.TorusGeometry(r, 0.014, 8, 48), glow(color, 0.95), 0, 0, 0);
+    return g;
+  };
+  if (kind === 'lamp') {
+    const head = bone('head');
+    add(head, new THREE.ConeGeometry(0.42, 0.34, 20), solid(0x2c211b), 0, 0.3, 0);
+    add(head, new THREE.SphereGeometry(0.13, 14, 10), solid(0x1a1210), 0, 0.12, 0);
+    for (const x of [-0.05, 0.05]) add(head, new THREE.SphereGeometry(0.022, 8, 6), glow(0xffc861, 1), x, 0.14, 0.12);
+    const lamp = add(bone('weapon'), new THREE.OctahedronGeometry(0.17), glow(0xffb648, 0.95), 0, 1.15, 0);
+    const haze = add(bone('weapon'), new THREE.SphereGeometry(0.3, 14, 10), glow(0xff8a2a, 0.35), 0, 1.15, 0);
+    return (now) => { lamp.rotation.y = now; haze.scale.setScalar(1 + 0.12 * Math.sin(now * 5)); };
+  }
+  if (kind === 'tide') {
+    for (const x of [-0.13, 0.13]) { const p = add(bone('weapon'), new THREE.ConeGeometry(0.028, 0.34, 8), solid(0x9fe8e0), x, 1.05, 0); p.rotation.z = x > 0 ? -0.12 : 0.12; }
+    const orbit = new THREE.Group();
+    orbit.position.y = 1.25;
+    body.add(orbit);
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; add(orbit, new THREE.SphereGeometry(0.06 + 0.02 * (i % 3), 14, 10), glow(0x5fd0ff, 0.8), Math.sin(a) * 0.72, 0.12 * Math.sin(i * 2), Math.cos(a) * 0.72); }
+    return (now) => { orbit.rotation.y = now * 0.9; };
+  }
+  if (kind === 'light' || kind === 'dark') {
+    const head = bone('head');
+    if (kind === 'light') { add(head, new THREE.SphereGeometry(0.14, 16, 12), solid(0xf6f0dc), 0, 0.12, 0); add(head, new THREE.BoxGeometry(0.24, 0.045, 0.05), solid(0xd9a441), 0, 0.14, 0.125); }
+    const h = halo(kind === 'light' ? 0xffe9a0 : 0xa04bff);
+    const n = kind === 'light' ? 12 : 8;
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; const ray = add(h, new THREE.ConeGeometry(0.02, 0.13, 6), glow(kind === 'light' ? 0xffe9a0 : 0xa04bff, 0.9), Math.sin(a) * 0.42, Math.cos(a) * 0.42, 0); ray.rotation.z = -a; }
+    return (now) => { h.rotation.z = now * (kind === 'light' ? 0.25 : -0.25); };
+  }
+  // Nocturne carries a clock face behind them.
+  const clock = halo(0x9fb0ff, 0.56);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; const tick = add(clock, new THREE.BoxGeometry(0.018, i % 3 ? 0.06 : 0.13, 0.01), glow(0xdfe6ff, 0.95), Math.sin(a) * 0.49, Math.cos(a) * 0.49, 0); tick.rotation.z = -a; }
+  const hands = [0.42, 0.28].map((len) => { const p = new THREE.Group(); clock.add(p); add(p, new THREE.BoxGeometry(0.022, len, 0.01), glow(0xffe08a, 0.95), 0, len / 2, 0.01); return p; });
+  return (now) => { hands[0].rotation.z = -now * 1.2; hands[1].rotation.z = -now * 0.1; };
+}
+
 const OPTIONAL = ['king', 'knightcape', 'knighthelm', 'greatsword', 'sword', 'spear', 'axe', 'shield'];
 export const loadKnights = () => (knightFile ||= new GLTFLoader().loadAsync('/assets/knights.glb'));
 const QUICK = new Set(['swing', 'dash', 'slam', 'land']);
@@ -115,7 +170,9 @@ export class Knight {
       this.mats.push(o.material);
       const tint = this.look[o.material.name];
       if (tint) o.material.color.setHex(tint);
+      if (this.look.ghost) Object.assign(o.material, { transparent: true, opacity: 0.45 });
     });
+    if (this.look.extras) this.animate = dress(this.look.extras, body, this.mats);
     this.root.add(body);
     this.mixer = new THREE.AnimationMixer(body);
     this.clips = Object.fromEntries(gltf.animations.map((a) => [a.name, this.mixer.clipAction(a)]));
@@ -137,6 +194,7 @@ export class Knight {
     if (!this.mixer) return;
     this.play(state.anim);
     this.mixer.update(dt);
+    this.animate?.(performance.now() / 1000);
   }
 
   dispose() {

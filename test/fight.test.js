@@ -140,7 +140,7 @@ test('Witch Hunt has exactly two moments of damage, and the lines swap between t
 test('no plain raidwides: every hit needs a position, a target or a debuff', () => {
   for (const f of FIGHTS) {
     const { timeline } = pull(1, f);
-    for (const e of timeline.filter((x) => x.do === 'hit')) assert.ok(e.shape || e.cone || e.select || e.line || e.inflict, `${f.fight.id}: ${e.name} at ${e.t}`);
+    for (const e of timeline.filter((x) => x.do === 'hit')) assert.ok(e.shape || e.cone || e.select || e.line || e.inflict || e.knock || e.gaze, `${f.fight.id}: ${e.name} at ${e.t}`);
   }
 });
 

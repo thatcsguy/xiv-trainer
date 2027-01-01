@@ -13,6 +13,12 @@ const g = {
 };
 const run = (x, op = 1) => `<g transform="translate(${x} 0)" opacity="${op}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><circle cx="37" cy="12" r="4.5" fill="#fff" stroke-width="3"/><path d="M34 22 L26 37 L36 45 L31 57 M26 37 L20 48 L10 50 M22 26 L34 22 L45 32"/></g>`;
 
+const ARROW = '<path d="M46 34 L58 46 L51 46 V60 H41 V46 H34Z" transform="translate(4 -1) scale(.95)" fill="#ff5247" stroke="#2b0008" stroke-width="2.5"/>';
+const FLAME = '<path d="M33 3 Q52 22 50 40 Q48 60 31 60 Q13 59 13 41 Q13 30 22 23 Q23 31 28 32 Q26 16 33 3Z" fill="#ff8a2a" stroke="#4a1500" stroke-width="3"/><path d="M32 32 Q42 42 39 50 Q36 57 31 57 Q23 56 24 47 Q25 42 32 32Z" fill="#ffe08a"/>';
+const ANCHOR = (c) => `<circle cx="32" cy="11" r="6" fill="none" stroke="${c}" stroke-width="5"/><path d="M32 17 V57 M19 26 H45 M8 38 Q12 57 32 57 Q52 57 56 38 M8 38 L4 48 M8 38 L17 44 M56 38 L60 48 M56 38 L47 44" fill="none" stroke="${c}" stroke-width="5.5" stroke-linecap="round"/>`;
+const SCALES = (a, b) => `<circle cx="32" cy="32" r="27" fill="${a}" stroke="${b}" stroke-width="3"/><path d="M32 12 V50 M22 50 H42 M12 20 H52 M12 20 L6 36 H18Z M52 20 L46 36 H58Z" fill="none" stroke="${a === '#ffffff' ? '#6a5530' : '#e6ccff'}" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+const HOURGLASS = '<circle cx="32" cy="32" r="29" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="3" stroke-dasharray="4 5"/>';
+
 const STATUS = {
   physvuln: g.shieldBroken('#c8452c', '#ffd9a0') + '<path d="M46 34 L58 46 L51 46 V60 H41 V46 H34Z" transform="translate(4 -1) scale(.95)" fill="#ffcf4a" stroke="#4a1500" stroke-width="2.5"/>',
   magvuln: g.shieldBroken('#7a3bd0', '#e6ccff') + '<path d="M46 34 L58 46 L51 46 V60 H41 V46 H34Z" transform="translate(4 -1) scale(.95)" fill="#7fe0ff" stroke="#101a4a" stroke-width="2.5"/>',
@@ -24,6 +30,22 @@ const STATUS = {
   downed: '<circle cx="13" cy="43" r="7" fill="#fff"/><path d="M21 46 H45 L57 54 M29 46 L36 34 L46 37" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 22 Q20 10 30 20 T48 18" fill="none" stroke="#ffe45e" stroke-width="4" stroke-linecap="round"/>',
   heavy: '<path d="M20 9 H37 V33 L54 43 Q59 47 57 54 H20Z" fill="#8d93ad" stroke="#1d2036" stroke-width="2.5" stroke-linejoin="round"/><path d="M8 16 V44 M2 38 L8 46 L14 38" fill="none" stroke="#ff7a5c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
   paralysis: `<path d="M20 58 V34 Q14 30 15 22 M28 34 V9 M36 34 V7 M44 36 V14 M28 34 H44 V46 Q42 56 34 58 H20" fill="none" stroke="#ffd9a8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M50 26 L44 38 H52 L46 52" fill="none" stroke="#ffe45e" stroke-width="4" stroke-linejoin="round"/>`,
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`line${n}`, `<circle cx="32" cy="32" r="25" fill="${n % 2 ? '#2f6fb0' : '#b03f7c'}" stroke="#fff" stroke-width="4"/><text x="32" y="46" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="40" fill="#fff">${n}</text>`])),
+  firedown: g.shieldBroken('#a83a1a', '#ffd28a') + `<g transform="translate(15 12) scale(.55)">${FLAME}</g>` + ARROW,
+  waterdown: g.shieldBroken('#1f5fa8', '#bfe9ff') + '<path d="M32 16 Q44 32 44 38 A12 11 0 0 1 20 38 Q20 32 32 16Z" fill="#7fd6ff" stroke="#062040" stroke-width="2"/>' + ARROW,
+  wick: `<path d="M24 36 H40 V60 H24Z" fill="#f3e6c8" stroke="#5a3a10" stroke-width="2.5"/><g transform="translate(12 -3) scale(.62)">${FLAME}</g>`,
+  anchored: `<g>${ANCHOR('#e6ecff')}</g>`,
+  adrift: '<path d="M4 40 Q14 28 24 40 T44 40 T62 38 M4 54 Q14 42 24 54 T44 54 T62 52" fill="none" stroke="#7fd6ff" stroke-width="6" stroke-linecap="round"/><path d="M14 18 H46 M36 7 L48 18 L36 29" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>',
+  pearl: '<circle cx="32" cy="32" r="22" fill="#cfefff" stroke="#fff" stroke-width="3"/><circle cx="25" cy="25" r="7" fill="#fff"/><path d="M14 48 Q32 62 50 48" fill="none" stroke="#3f9be0" stroke-width="5" stroke-linecap="round"/>',
+  white: SCALES('#ffffff', '#fff3c9'),
+  black: SCALES('#14041f', '#c79bff'),
+  near: '<circle cx="32" cy="32" r="9" fill="#fff"/><path d="M4 32 H17 M10 24 L18 32 L10 40 M60 32 H47 M54 24 L46 32 L54 40 M32 4 V15 M24 9 L32 17 L40 9 M32 60 V49 M24 55 L32 47 L40 55" fill="none" stroke="#7fd6ff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  far: '<circle cx="32" cy="32" r="9" fill="#fff"/><path d="M21 32 H5 M13 23 L4 32 L13 41 M43 32 H59 M51 23 L60 32 L51 41 M32 21 V5 M23 13 L32 4 L41 13 M32 43 V59 M23 51 L32 60 L41 51" fill="none" stroke="#ff9a8a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  moonwater: HOURGLASS + '<path d="M32 12 Q46 30 46 38 A14 13 0 0 1 18 38 Q18 30 32 12Z" fill="#5ab8ff" stroke="#eaf7ff" stroke-width="3"/>',
+  nightfire: HOURGLASS + `<g transform="translate(6 4) scale(.8)">${FLAME}</g>`,
+  nightmare: HOURGLASS + '<circle cx="32" cy="34" r="16" fill="#1a0630" stroke="#c79bff" stroke-width="4"/><path d="M32 6 V14 M32 54 V62 M4 34 H12 M52 34 H60 M12 14 L18 20 M52 14 L46 20 M12 54 L18 48 M52 54 L46 48" stroke="#c79bff" stroke-width="5" stroke-linecap="round"/>',
+  lullaby: HOURGLASS + '<path d="M32 22 L32 6 M25 12 L32 20 L39 12 M32 44 L32 60 M25 54 L32 46 L39 54 M20 33 H6 M12 26 L20 33 L12 40 M44 33 H58 M52 26 L44 33 L52 40" fill="none" stroke="#ffe08a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  recall: '<path d="M14 32 A19 19 0 1 1 22 47" fill="none" stroke="#e9d4ff" stroke-width="7" stroke-linecap="round"/><path d="M3 26 L14 38 L24 25Z" fill="#e9d4ff"/><path d="M32 20 V33 L41 38" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>',
   damagedown: g.sword('#d5daf2') + g.down('#ff5247'),
   sprint: g.speed + g.boot,
   kbimmune: '<path d="M32 4 V38" stroke="#fff" stroke-width="6"/><circle cx="32" cy="10" r="6" fill="none" stroke="#fff" stroke-width="4"/><path d="M8 34 Q10 56 32 58 Q54 56 56 34 M20 22 H44 M8 34 L3 44 M8 34 L18 40 M56 34 L61 44 M56 34 L46 40" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>',

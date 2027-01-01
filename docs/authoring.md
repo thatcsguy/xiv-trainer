@@ -12,6 +12,8 @@ A fight exports:
 - `frames`: named coordinate systems for strats, `(vars, spot, { sim, player }) => [x, z]`.
 - `tags(vars, player, sim)`: facts about a player that a strat may key spots on.
 - `checkpoints`: places a pull can start from. `setup` is a list of entries, or a function of `vars` that returns one.
+  A checkpoint with an `end` time can be practised alone: the pull stops there.
+- `tier`: the heading it goes under in the duty list. Without one it is listed as a fight from the game.
 - `model`: the main enemy's figure, `wicked-thunder` or a name from `KNIGHTS` in `client/actors.js`.
 - `arena`: `{ shape: 'square' | 'circle', half, look }`. `wall: 'the death wall'` makes the edge lethal to touch and names it in the KO message. Without it, people fall off.
 
@@ -29,6 +31,9 @@ Add the fight and its strat to `fights/index.js`.
 | `status` | `select`, `id`, `dur`, `data` |
 | `hit` | see below |
 | `expire` | `id`: end a status now, so it resolves together with other hits |
+| `zone` | `name`, `shape`, `dur`, `delay`, `dmg`: ground that hurts once a second |
+| `mark`, `rewind` | remember where everyone stands, and put them back there later |
+| `call` | `fn(sim)`: for the rare thing data cannot say |
 | `end` | finish the section |
 
 If a new effect in `client/fx.js` uses a kind of material that is not there yet, add a sample to `warm()`, or the game will hitch the first time it appears.
@@ -52,6 +57,13 @@ A `hit` snapshots positions at the instant it fires.
 - `select: { tether: id }`: whoever holds that tether. `falloff: { near, far, dmg }` makes the hit stronger up close.
 - `nonTanks`: damage to anyone who is not a tank. `tankShare` is a tank's part of a `split` hit.
 - `empty: { after, hit }`: a tower. If nobody stands in it, `hit` lands on everyone, once however many were missed.
+  `min` is how many people it needs, and `because` in the inner hit goes into the KO message.
+- `select: { closest: n, to }` or `{ farthest: n, to }` measures from an enemy's id or from a spot `[x, z]`.
+- `knock: { from, d }` pushes away from an enemy or spot, `{ dir, d }` pushes everyone one way. A negative `d` draws in. Statuses marked `steady` in `shared/party.js`, and knockback immunity, stop it.
+- `gaze`: only hits people looking at that enemy.
+- `versus: { status: dmg }`: damage for people holding a status. `needs: status` kills anyone without it. `flip: [a, b]` swaps one status for the other on everyone hit.
+- `element`: `'fire'` or `'water'`, tripled by a status whose `weakTo` names it.
+- `pool: { name, r, dur }`: leaves burning ground where the target stood. People get 2.7s to step out.
 - `telegraph: true` draws it on the floor beforehand. Without that it only shows with hidden hitboxes on.
 
 ## A strat
@@ -67,5 +79,15 @@ Bots use the latest step whose `at` has passed and whose `when` matches the pull
 A spot can use a different frame from its step: `{ frame: 'tether', at: [...] }`.
 
 `splits` are for groups that sort themselves out on the fly. `{ at, mark, frame, spots }` gives each player with that `mark` tag the spot that means the least walking, counting people as well as bots, and never changes it. Their number goes in `sim.places` for `tags` to use.
+
+A step with `face: 'away'` turns bots away from the boss, for gazes.
+
+`guide` is the text behind the Explain button, keyed by checkpoint id:
+
+```js
+guide: { weighing: { idea: '...', tells: ['...'], steps: [{ at, text, now: (vars) => '...' }], wrong: '...' } }
+```
+
+`now` is the answer for this pull. The pictures are not written by hand: `server/guide.js` runs the mechanic with bots on the same roll and takes a top-down picture at each step's `at`, so the explanation always matches what the strat really does. Set `at` to the moment of a hit to have the hit drawn.
 
 A strat contains no code that runs during the fight, so one can be generated and swapped in.

@@ -34,7 +34,7 @@ export const SLOTS = [
 
 export const STATUSES = {
   sprint:   { name: 'Sprint', good: true, speed: 1.3, desc: 'Movement speed is increased.' },
-  kbimmune: { name: 'Knockback immunity', good: true, desc: 'Most knockback and draw-in effects are nullified.' },
+  kbimmune: { name: 'Knockback immunity', good: true, steady: true, desc: 'Most knockback and draw-in effects are nullified.' },
   invuln:   { name: 'Invulnerable', good: true, desc: 'Impervious to most attacks.' },
   physvuln: { name: 'Physical Vulnerability Up', desc: 'Physical damage taken is increased.' },
   magvuln:  { name: 'Magic Vulnerability Up', desc: 'Magic damage taken is increased.' },
@@ -46,6 +46,24 @@ export const STATUSES = {
   stun:     { name: 'Stun', speed: 0, desc: 'Unable to move or act.' },
   downed:   { name: 'Down for the Count', speed: 0, desc: 'Unable to move or act.' },
   heavy:    { name: 'Heavy', speed: 0.6, desc: 'Movement speed is reduced.' },
+  // The Long Vigil. `weakTo`: triples damage of that element. `steady`: cannot be knocked back or drawn in.
+  ...Object.fromEntries(['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'].map((n, i) =>
+    [`line${i + 1}`, { name: `${n} in Line`, desc: 'Marked to be dealt with in this order.' }])),
+  firedown: { name: 'Fire Resistance Down II', weakTo: 'fire', desc: 'Fire resistance is significantly reduced.' },
+  waterdown:{ name: 'Water Resistance Down II', weakTo: 'water', desc: 'Water resistance is significantly reduced.' },
+  wick:     { name: 'Kindled Wick', desc: 'Will burst into flame when this effect expires, burning everyone nearby.' },
+  anchored: { name: 'Anchored', steady: true, desc: 'Cannot be moved by the tide. The weight bursts outward when this effect expires.' },
+  adrift:   { name: 'Adrift', desc: 'Will be carried off by the next wave.' },
+  pearl:    { name: 'Drowned Pearl', desc: 'Able to hold a pearl well. Anyone without this is crushed by one.' },
+  white:    { name: 'Writ of Innocence', good: true, desc: 'Judged in white. Black judgment is fatal.' },
+  black:    { name: 'Writ of Guilt', desc: 'Judged in black. White judgment is fatal.' },
+  near:     { name: 'Summons: Near', desc: 'Strikes the bearer when this effect expires, then twice jumps to the nearest person.' },
+  far:      { name: 'Summons: Far', desc: 'Strikes the bearer when this effect expires, then twice jumps to the farthest person.' },
+  moonwater:{ name: 'Spell-in-Waiting: Moonwater', desc: 'Water will fall here when this effect expires. Must be shared by four.' },
+  nightfire:{ name: 'Spell-in-Waiting: Nightfire', desc: 'A vast blaze erupts around the bearer when this effect expires.' },
+  nightmare:{ name: 'Spell-in-Waiting: Nightmare', desc: 'Darkness erupts around the bearer when this effect expires.' },
+  lullaby:  { name: 'Spell-in-Waiting: Lullaby', desc: 'Must be shared by four when this effect expires.' },
+  recall:   { name: 'Recall', desc: 'Will be returned to the marked spot when this effect expires.' },
   paralysis:{ name: 'Paralysis', desc: 'Actions are sometimes interrupted.' },
 };
 

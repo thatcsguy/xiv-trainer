@@ -28,10 +28,13 @@
 <section id="controls">
   <button id="pull" class="primary">Pull</button>
   <button id="reset">Reset</button>
+  <button id="explain">Explain</button>
+  <button id="duties">Duty list</button>
+  <button id="menu">Settings</button>
+  <span id="clock">0:00</span>
   <label>Fight <select id="fight"></select></label>
   <label>Start at <select id="checkpoint"></select></label>
-  <span id="clock">0:00</span>
-  <button id="menu">Settings</button>
+  <label id="sololabel" title="Stop when the chosen mechanic is over"><input id="solo" type="checkbox"> Only this</label>
 </section>
 
 <section id="log" aria-label="Fight log"></section>
@@ -68,7 +71,22 @@
   <h2 id="resulthead"></h2>
   <ol id="resultlist"></ol>
   <button id="again" class="primary">Pull again</button>
+  <button id="same">Same pattern again</button>
+  <button id="why">Explain</button>
   <button id="dismiss">Look around</button>
+</dialog>
+
+<dialog id="duty">
+  <h2>Duty list</h2>
+  <p class="note">Pick a whole fight, or one mechanic to practise alone. A mechanic stops when it is over and rolls a new pattern every pull.</p>
+  <div id="dutylist"></div>
+  <button id="dutyclose">Close</button>
+</dialog>
+
+<dialog id="guide">
+  <header><h2 id="guidename"></h2><nav id="guidetabs" role="tablist"></nav></header>
+  <div id="guidebody" tabindex="-1"></div>
+  <footer><span id="guidestate"></span><button id="guideclose" class="primary">Close</button></footer>
 </dialog>
 
 <div id="offline" hidden>Lost the server. Reconnecting...</div>
