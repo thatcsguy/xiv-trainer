@@ -25,7 +25,7 @@ button.primary:hover { background: #ffd382; }
 /* Panels are placed by layout.js */
 .panel { position: fixed; left: 0; top: 0; transform-origin: 0 0; }
 .panel.off { visibility: hidden; }
-body.editing .panel { visibility: visible; cursor: move; outline: 1px dashed var(--accent); outline-offset: 3px; background-color: rgba(242, 192, 99, .10); touch-action: none; pointer-events: auto; }
+body.editing .panel { visibility: visible; cursor: move; outline: 1px dashed var(--accent); outline-offset: 3px; background-color: rgba(242, 192, 99, .10); touch-action: none; pointer-events: auto !important; }
 body.editing .panel * { pointer-events: none; }
 body.editing .panel.off { opacity: .35; }
 body.editing .panel.picked { outline: 2px solid var(--accent); }
